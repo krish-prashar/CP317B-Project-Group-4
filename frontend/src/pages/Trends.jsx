@@ -2,29 +2,32 @@ import { useMemo, useState } from "react";
 import LineChart from "../components/LineChart.jsx";
 import Message, { ApiErrorMessage } from "../components/Message.jsx";
 import { useMeasurements } from "../hooks/useMeasurements.js";
-import { asDate, DAY_MS, metricLabel, plural, toDateInput } from "../lib/format.js";
+import { asDate, DAY_MS, fmtDay, metricLabel, toDateInput } from "../lib/format.js";
+import { inSentence, t as translate, useI18n } from "../lib/i18n.js";
 import { summarize } from "../lib/chart.js";
 
+// label = translation key (see lib/i18n.js)
 const PRESETS = [
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
-  { value: "365", label: "Last 12 months" },
-  { value: "custom", label: "Custom…" },
+  { value: "7", label: "trends.last7" },
+  { value: "30", label: "trends.last30" },
+  { value: "90", label: "trends.last90" },
+  { value: "365", label: "trends.last365" },
+  { value: "custom", label: "trends.custom" },
 ];
 
 /** Start/end Dates for the chosen range, or {error}. */
 export function resolveRange(preset, from, to, now = new Date()) {
   if (preset !== "custom") return { start: new Date(now.getTime() - Number(preset) * DAY_MS), end: now };
-  if (!from || !to) return { error: "Choose both a start and an end date." };
+  if (!from || !to) return { error: translate("trends.errBothDates") };
   const start = new Date(from + "T00:00");
   const end = new Date(to + "T23:59:59.999");
-  if (start > end) return { error: "The start date must be on or before the end date." };
+  if (start > end) return { error: translate("trends.errOrder") };
   return { start, end: end > now ? now : end };
 }
 
 /** Historical Trends: one line chart per metric for a chosen date range. */
 export default function Trends({ api, rules, metrics }) {
+  const { t, tn, lang } = useI18n();
   const all = useMeasurements(api);                 // to list metrics that have data
   const [metric, setMetric] = useState("");
   const [preset, setPreset] = useState("30");
@@ -33,12 +36,13 @@ export default function Trends({ api, rules, metrics }) {
   const [unit, setUnit] = useState(null);           // null = use the most recent reading's unit
 
   const keys = [...new Set([...all.data.map(d => d.metric), ...Object.keys(metrics)])]
-    .sort((a, b) => metricLabel(a, metrics).localeCompare(metricLabel(b, metrics)));
+    .sort((a, b) => metricLabel(a, metrics).localeCompare(metricLabel(b, metrics), lang));
   // Default to the metric with the most recent reading.
   const activeMetric = metric || all.data[0]?.metric || keys[0];
 
   // Computed once per selection, so "now" doesn't change on every render.
-  const range = useMemo(() => resolveRange(preset, from, to), [preset, from, to]);
+  // `lang` is listed so a range error message is re-translated when the language changes.
+  const range = useMemo(() => resolveRange(preset, from, to), [preset, from, to, lang]);
   const params = all.loading || range.error ? null : {
     metric: activeMetric,
     start: range.start.toISOString(),
@@ -60,11 +64,11 @@ export default function Trends({ api, rules, metrics }) {
   let body;
   if (range.error) body = <Message kind="err">{range.error}</Message>;
   else if (all.error || error) body = <ApiErrorMessage error={all.error || error} />;
-  else if (all.loading || loading) body = <p className="hint">Loading…</p>;
+  else if (all.loading || loading) body = <p className="hint">{t("common.loading")}</p>;
   else if (!points.length) {
     body = (
       <Message kind="warn">
-        No {name.toLowerCase()} readings between {range.start.toLocaleDateString()} and {range.end.toLocaleDateString()}.
+        {t("trends.noReadings", { name: inSentence(name), start: fmtDay(range.start), end: fmtDay(range.end) })}
       </Message>
     );
   } else {
@@ -73,12 +77,12 @@ export default function Trends({ api, rules, metrics }) {
     body = (
       <>
         {hidden > 0 && (
-          <p className="hint">{plural(hidden, "reading")} recorded in another unit not shown. Change the unit to see {hidden === 1 ? "it" : "them"}.</p>
+          <p className="hint">{tn("trends.hidden", hidden)}</p>
         )}
         <div
           className="chart"
           role="img"
-          aria-label={`${name} in ${activeUnit}, ${plural(points.length, "reading")} from ${range.start.toLocaleDateString()} to ${range.end.toLocaleDateString()}`}
+          aria-label={t("trends.chartAria", { name, unit: activeUnit, readings: tn("unit.reading", points.length), start: fmtDay(range.start), end: fmtDay(range.end) })}
         >
           <LineChart
             points={points}
@@ -90,12 +94,12 @@ export default function Trends({ api, rules, metrics }) {
           />
         </div>
         <div className="stats">
-          {stat("Readings", s.count)}
-          {stat("Latest", `${s.latest} ${activeUnit}`)}
-          {stat("Min", `${s.min} ${activeUnit}`)}
-          {stat("Max", `${s.max} ${activeUnit}`)}
-          {stat("Average", `${s.avg} ${activeUnit}`)}
-          {stat("Flagged", s.flagged)}
+          {stat(t("trends.statReadings"), s.count)}
+          {stat(t("trends.statLatest"), `${s.latest} ${activeUnit}`)}
+          {stat(t("trends.statMin"), `${s.min} ${activeUnit}`)}
+          {stat(t("trends.statMax"), `${s.max} ${activeUnit}`)}
+          {stat(t("trends.statAverage"), `${s.avg} ${activeUnit}`)}
+          {stat(t("trends.statFlagged"), s.flagged)}
         </div>
       </>
     );
@@ -103,20 +107,20 @@ export default function Trends({ api, rules, metrics }) {
 
   return (
     <div className="card">
-      <h3>Historical Trends</h3>
+      <h3>{t("trends.title")}</h3>
       <div className="row">
-        <label>Metric
+        <label>{t("common.metric")}
           <select value={activeMetric} onChange={e => { setMetric(e.target.value); setUnit(null); }}>
             {keys.map(k => <option key={k} value={k}>{metricLabel(k, metrics)}</option>)}
           </select>
         </label>
-        <label>Date range
+        <label>{t("trends.dateRange")}
           <select value={preset} onChange={e => setPreset(e.target.value)}>
-            {PRESETS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+            {PRESETS.map(p => <option key={p.value} value={p.value}>{t(p.label)}</option>)}
           </select>
         </label>
         {units.length > 1 && (
-          <label>Unit
+          <label>{t("common.unit")}
             <select value={activeUnit} onChange={e => setUnit(e.target.value)}>
               {units.map(u => <option key={u}>{u}</option>)}
             </select>
@@ -125,8 +129,8 @@ export default function Trends({ api, rules, metrics }) {
       </div>
       {preset === "custom" && (
         <div className="row">
-          <label>From <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-          <label>To <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
+          <label>{t("trends.from")} <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+          <label>{t("trends.to")} <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         </div>
       )}
       {body}

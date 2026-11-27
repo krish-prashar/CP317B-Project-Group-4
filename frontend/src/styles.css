@@ -61,3 +61,8 @@ tr.flagged td { background: #fffbeb; }
 .toast { position: fixed; bottom: 20px; right: 20px; z-index: 1000; }
 .link-button { display: inline; width: auto; padding: 0; margin: 0; background: none; border: none; color: #2563eb; font-weight: normal; text-decoration: underline; cursor: pointer; }
 .link-button:hover { background: none; color: #1d4ed8; }
+
+/* Language switcher (top right of the brand bar) */
+.lang-switcher { margin-left: auto; display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 500; color: #475569; }
+.lang-switcher select { width: auto; margin: 0; padding: 4px 8px; font-size: 13px; text-transform: none; background: white; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

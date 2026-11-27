@@ -1,3 +1,5 @@
+import { translateFlag } from "../lib/i18n.js";
+
 /** Coloured message box. kind: "err" | "ok" | "warn". */
 export default function Message({ kind = "err", children }) {
   if (!children) return null;
@@ -12,5 +14,6 @@ export function ApiErrorMessage({ error }) {
 
 export function FlagBadge({ reason }) {
   if (!reason) return null;
-  return <div className="flag" title={reason}>⚠ {reason}</div>;
+  const text = translateFlag(reason);
+  return <div className="flag" title={text}>⚠ {text}</div>;
 }

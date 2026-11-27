@@ -17,11 +17,11 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    # Work email issued by the clinic / hospital. Staff can sign in with either this or work_id.
+    # Users sign in with either their email or their username.
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    # Staff / employee ID issued by the organisation (stored upper-case). Nullable only so
-    # that users created before this column existed can still sign in with their email.
-    work_id: Mapped[str | None] = mapped_column(String(32), unique=True, index=True, nullable=True)
+    # Chosen at sign-up, stored lower-case (so sign-in is case-insensitive). Nullable only so
+    # that accounts created before this column existed can still sign in with their email.
+    username: Mapped[str | None] = mapped_column(String(32), unique=True, index=True, nullable=True)
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

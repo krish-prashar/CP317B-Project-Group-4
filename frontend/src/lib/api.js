@@ -1,6 +1,8 @@
 // Small wrapper around fetch for the FastAPI backend.
 // Default: the online backend on Render. To use a local backend instead, create
 // frontend/.env with the line  VITE_API_URL=http://127.0.0.1:8000  and restart `npm run dev`.
+import { t, translateServerMessage } from "./i18n.js";
+
 export const API_URL = import.meta.env.VITE_API_URL ?? "https://healthtrack-ts18.onrender.com";
 
 export class ApiError extends Error {
@@ -14,9 +16,9 @@ export class ApiError extends Error {
 function errorMessage(body, status) {
   const { detail } = body;
   if (Array.isArray(detail)) {
-    return detail.map(d => (d.loc?.slice(1).join(".") || "input") + ": " + d.msg).join("; ");
+    return translateServerMessage(detail.map(d => (d.loc?.slice(1).join(".") || "input") + ": " + d.msg).join("; "));
   }
-  return detail || `Something went wrong (${status}).`;
+  return detail ? translateServerMessage(detail) : t("api.generic", { status });
 }
 
 /**
@@ -37,12 +39,12 @@ export function makeApi(token, onUnauthorized) {
         body: json !== undefined ? JSON.stringify(json) : undefined,
       });
     } catch {
-      throw new ApiError(`Cannot reach the server. Check that the backend is running at ${API_URL}.`, 0);
+      throw new ApiError(t("api.unreachable", { url: API_URL }), 0);
     }
 
     if (res.status === 401 && token) {
       onUnauthorized?.();
-      throw new ApiError("Session expired", 401);
+      throw new ApiError(t("api.expired"), 401);
     }
     if (res.status === 204) return null;
 

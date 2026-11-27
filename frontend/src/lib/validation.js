@@ -2,6 +2,9 @@
 // Backend/validation.py and are loaded from GET /metrics/rules; the backend
 // re-checks every reading, so these checks only decide what to warn about.
 
+import { t } from "./i18n.js";
+import { metricLabel } from "./format.js";
+
 // Used until the rules arrive (or if the server is down).
 export const FALLBACK_METRICS = {
   weight:     { label: "Weight",     units: ["kg", "lb"] },
@@ -26,14 +29,14 @@ export function checkReading(rules, metric, value, unit) {
   const rule = rules[metric];
   const r = rule?.units[unit];
   if (!r) return {};
-  const name = rule.label;
+  const name = metricLabel(metric, { [metric]: rule });
   const [hardLo, hardHi] = r.hard;
   const [normLo, normHi] = r.normal;
   if (value < hardLo || value > hardHi) {
-    return { error: `${name} of ${value} ${unit} is not possible (accepted: ${hardLo}–${hardHi} ${unit}). Check for a typo.` };
+    return { error: t("valid.impossible", { name, value, unit, lo: hardLo, hi: hardHi }) };
   }
   if (value < normLo || value > normHi) {
-    return { warning: `${name} of ${value} ${unit} is outside the normal range (${normLo}–${normHi} ${unit}).` };
+    return { warning: t("valid.outside", { name, value, unit, lo: normLo, hi: normHi }) };
   }
   return {};
 }

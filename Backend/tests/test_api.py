@@ -33,7 +33,7 @@ def client():
     main.app.dependency_overrides[get_db] = override_db
     # Skip the lifespan hook so the real healthtrack.db is never touched.
     c = TestClient(main.app)
-    res = c.post("/register", json={"email": "nurse@stmarys.example", "work_id": "RN-1001", "password": "secret123"})
+    res = c.post("/register", json={"email": "nurse@stmarys.example", "username": "nurse.amy", "password": "secret123"})
     c.headers["Authorization"] = "Bearer " + res.json()["access_token"]
     yield c
     main.app.dependency_overrides.clear()
@@ -156,65 +156,69 @@ def test_start_after_end_rejected(client):
 
 def test_other_users_data_not_visible(client):
     add(client, "weight", 78, "kg", 1)
-    other = client.post("/register", json={"email": "doctor@stmarys.example", "work_id": "MD-2002", "password": "secret456"}).json()
+    other = client.post("/register", json={"email": "doctor@stmarys.example", "username": "dr_lee", "password": "secret456"}).json()
     res = client.get("/measurements", headers={"Authorization": "Bearer " + other["access_token"]},
                      params={"start": iso(30)})
     assert res.json() == []
 
 
-# ---------- Staff sign-in: work email or work ID ----------
-def test_sign_in_with_work_email(client):
+# ---------- Sign-up / sign-in: email or username ----------
+def test_sign_in_with_email_is_case_insensitive(client):
     del client.headers["Authorization"]
     res = client.post("/login", json={"identifier": "Nurse@StMarys.example", "password": "secret123"})
     assert res.status_code == 200
-    assert res.json()["user"]["work_id"] == "RN-1001"
+    assert res.json()["user"]["username"] == "nurse.amy"
 
 
-def test_sign_in_with_work_id_is_case_insensitive(client):
+def test_sign_in_with_username_is_case_insensitive(client):
     del client.headers["Authorization"]
-    res = client.post("/login", json={"identifier": " rn-1001 ", "password": "secret123"})
+    res = client.post("/login", json={"identifier": " Nurse.Amy ", "password": "secret123"})
     assert res.status_code == 200
     assert res.json()["user"]["email"] == "nurse@stmarys.example"
 
 
-def test_legacy_email_field_still_accepted_on_login(client):
+def test_email_and_username_field_names_accepted_on_login(client):
     del client.headers["Authorization"]
-    res = client.post("/login", json={"email": "nurse@stmarys.example", "password": "secret123"})
-    assert res.status_code == 200
+    assert client.post("/login", json={"email": "nurse@stmarys.example", "password": "secret123"}).status_code == 200
+    assert client.post("/login", json={"username": "nurse.amy", "password": "secret123"}).status_code == 200
 
 
 def test_wrong_password_or_unknown_identifier_rejected(client):
     del client.headers["Authorization"]
-    assert client.post("/login", json={"identifier": "RN-1001", "password": "wrong1234"}).status_code == 401
-    assert client.post("/login", json={"identifier": "RN-9999", "password": "secret123"}).status_code == 401
+    assert client.post("/login", json={"identifier": "nurse.amy", "password": "wrong1234"}).status_code == 401
+    assert client.post("/login", json={"identifier": "nobody", "password": "secret123"}).status_code == 401
     assert client.post("/login", json={"identifier": "nobody@stmarys.example", "password": "secret123"}).status_code == 401
 
 
-def test_register_requires_work_id(client):
-    res = client.post("/register", json={"email": "new@stmarys.example", "password": "secret123"})
+def test_register_requires_username(client):
+    res = client.post("/register", json={"email": "new@example.com", "password": "secret123"})
     assert res.status_code == 422
 
 
-@pytest.mark.parametrize("bad", ["ab", "has space", "x" * 33, "bad!id"])
-def test_register_rejects_malformed_work_id(client, bad):
-    res = client.post("/register", json={"email": "new@stmarys.example", "work_id": bad, "password": "secret123"})
+def test_register_stores_username_lower_case(client):
+    res = client.post("/register", json={"email": "new@example.com", "username": "John.Smith", "password": "secret123"})
+    assert res.status_code == 201
+    assert res.json()["user"]["username"] == "john.smith"
+
+
+@pytest.mark.parametrize("bad", ["ab", "has space", "x" * 33, "bad!name", "me@home", ".dotfirst"])
+def test_register_rejects_malformed_username(client, bad):
+    res = client.post("/register", json={"email": "new@example.com", "username": bad, "password": "secret123"})
     assert res.status_code == 422
 
 
-def test_register_rejects_duplicate_work_id(client):
-    res = client.post("/register", json={"email": "other@stmarys.example", "work_id": "rn-1001", "password": "secret123"})
+def test_register_rejects_duplicate_username(client):
+    res = client.post("/register", json={"email": "other@example.com", "username": "NURSE.AMY", "password": "secret123"})
     assert res.status_code == 409
-    assert "Work ID" in res.json()["detail"]
+    assert "Username" in res.json()["detail"]
 
 
 def test_register_rejects_duplicate_email(client):
-    res = client.post("/register", json={"email": "nurse@stmarys.example", "work_id": "RN-3003", "password": "secret123"})
+    res = client.post("/register", json={"email": "nurse@stmarys.example", "username": "someone", "password": "secret123"})
     assert res.status_code == 409
+    assert "Email" in res.json()["detail"]
 
 
-def test_allowed_domains_blocks_personal_email(client, monkeypatch):
-    monkeypatch.setattr(main, "ALLOWED_EMAIL_DOMAINS", {"stmarys.example"})
-    res = client.post("/register", json={"email": "someone@gmail.com", "work_id": "RN-4004", "password": "secret123"})
-    assert res.status_code == 403
-    res = client.post("/register", json={"email": "someone@stmarys.example", "work_id": "RN-4004", "password": "secret123"})
+def test_any_email_domain_can_register(client):
+    res = client.post("/register", json={"email": "someone@gmail.com", "username": "someone", "password": "secret123"})
     assert res.status_code == 201

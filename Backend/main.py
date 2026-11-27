@@ -28,11 +28,6 @@ SECRET_KEY = os.getenv("HEALTHTRACK_SECRET_KEY", "dev-only-change-me-please")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 1 day
 
-# Optional: restrict sign-up to the organisation's email domains, e.g.
-#   export HEALTHTRACK_ALLOWED_EMAIL_DOMAINS="stmarys.ca,cityclinic.org"
-# Empty (the default) accepts any domain, which is what you want for local development.
-ALLOWED_EMAIL_DOMAINS = {d.strip().lower() for d in os.getenv("HEALTHTRACK_ALLOWED_EMAIL_DOMAINS", "").split(",") if d.strip()}
-
 BCRYPT_MAX_BYTES = 72  # bcrypt ignores (newer versions reject) anything past 72 bytes
 MAX_SYNC_READINGS = 500  # largest batch a device may push in one sync
 UNPROCESSABLE = 422  # status name differs between Starlette versions, so use the number
@@ -55,12 +50,18 @@ def _add_missing_columns():
     if "flag_reason" not in existing:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE measurements ADD COLUMN flag_reason VARCHAR(120)"))
-    # Sprint 3: staff sign in with a work email or work ID.
+    # Users sign in with an email or a username. Databases from the "work ID" version
+    # get that column renamed (values lower-cased); older ones get a new column.
     users = {c["name"] for c in inspect(engine).get_columns("users")}
-    if "work_id" not in users:
+    if "username" not in users:
         with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE users ADD COLUMN work_id VARCHAR(32)"))
-            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_work_id ON users (work_id)"))
+            if "work_id" in users:
+                conn.execute(text("DROP INDEX IF EXISTS ix_users_work_id"))
+                conn.execute(text("ALTER TABLE users RENAME COLUMN work_id TO username"))
+                conn.execute(text("UPDATE users SET username = lower(username) WHERE username IS NOT NULL"))
+            else:
+                conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(32)"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
 
 
 app = FastAPI(title="HealthTrack API", version="0.2.0", lifespan=lifespan)
@@ -142,18 +143,14 @@ def root():
 @app.post("/register", response_model=schemas.Token, status_code=status.HTTP_201_CREATED, tags=["auth"])
 def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
     email = payload.email.lower()
-    domain = email.rsplit("@", 1)[-1]
-    if ALLOWED_EMAIL_DOMAINS and domain not in ALLOWED_EMAIL_DOMAINS:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Use the work email issued by your organisation")
     if db.query(models.User).filter(models.User.email == email).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Work email is already registered")
-    if db.query(models.User).filter(models.User.work_id == payload.work_id).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Work ID is already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
+    if db.query(models.User).filter(models.User.username == payload.username).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken")
 
     user = models.User(
         email=email,
-        work_id=payload.work_id,
+        username=payload.username,
         full_name=payload.full_name,
         hashed_password=hash_password(payload.password),
     )
@@ -167,17 +164,17 @@ def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
 
 @app.post("/login", response_model=schemas.Token, tags=["auth"])
 def login(payload: schemas.UserLogin, db: Session = Depends(get_db)):
-    """Sign in with a work email or a work ID. Same error either way, so the response
-    doesn't reveal which identifiers exist."""
-    ident = payload.identifier.strip()
+    """Sign in with an email or a username (both case-insensitive). Same error either way,
+    so the response doesn't reveal which accounts exist."""
+    ident = payload.identifier.strip().lower()
     if payload.is_email:
-        lookup = models.User.email == ident.lower()
+        lookup = models.User.email == ident
     else:
-        lookup = models.User.work_id == ident.upper()
+        lookup = models.User.username == ident
     user = db.query(models.User).filter(lookup).first()
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Incorrect work email / work ID or password")
+                            detail="Incorrect email / username or password")
 
     return schemas.Token(access_token=create_access_token(user.id), user=user)
 

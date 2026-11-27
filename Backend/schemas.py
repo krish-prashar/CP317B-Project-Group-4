@@ -23,28 +23,29 @@ def to_utc(dt: datetime) -> datetime:
 
 
 # ---------- Auth ----------
-# Staff / employee IDs: letters, digits and dashes, e.g. "RN-10432" or "EMP004821".
-# Compared case-insensitively (stored upper-case).
-WORK_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{2,31}$")
+# Usernames: 3-32 letters, digits, dots, dashes or underscores, starting with a letter or digit,
+# e.g. "jsmith", "john.smith", "amy_92". No "@", so sign-in can tell a username from an email.
+# Compared case-insensitively (stored lower-case).
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
 
 
-def normalize_work_id(v: str) -> str:
-    v = v.strip().upper()
-    if not WORK_ID_PATTERN.match(v):
-        raise ValueError("Work ID must be 3-32 letters, digits or dashes")
+def normalize_username(v: str) -> str:
+    v = v.strip().lower()
+    if not USERNAME_PATTERN.match(v):
+        raise ValueError("Username must be 3-32 letters, digits, dots, dashes or underscores")
     return v
 
 
 class UserCreate(BaseModel):
-    email: EmailStr  # work email
-    work_id: str
+    email: EmailStr
+    username: str
     password: str = Field(min_length=8, max_length=72)  # bcrypt only uses the first 72 bytes
     full_name: str | None = Field(default=None, max_length=120)
 
-    @field_validator("work_id")
+    @field_validator("username")
     @classmethod
-    def valid_work_id(cls, v: str) -> str:
-        return normalize_work_id(v)
+    def valid_username(cls, v: str) -> str:
+        return normalize_username(v)
 
     @field_validator("password")
     @classmethod
@@ -55,10 +56,10 @@ class UserCreate(BaseModel):
 
 
 class UserLogin(BaseModel):
-    """Sign in with either the work email or the work ID. `email` is still accepted
-    as the field name so older clients keep working."""
+    """Sign in with either the email or the username. `email` and `username` are also
+    accepted as the field name."""
     identifier: str = Field(min_length=1, max_length=255,
-                            validation_alias=AliasChoices("identifier", "email", "work_id"))
+                            validation_alias=AliasChoices("identifier", "email", "username"))
     password: str
 
     @property
@@ -71,7 +72,7 @@ class UserOut(BaseModel):
 
     id: int
     email: EmailStr
-    work_id: str | None
+    username: str | None
     full_name: str | None
     created_at: datetime
 
