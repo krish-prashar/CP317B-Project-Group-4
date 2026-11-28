@@ -74,7 +74,7 @@ def _add_missing_columns():
 app = FastAPI(title="HealthTrack API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:3000"], # frontend port
+    allow_origins=["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:3000", "https://cp317b-project-group-4.onrender.com"], # frontend port
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
