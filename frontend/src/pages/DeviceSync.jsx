@@ -8,7 +8,8 @@ const VITALS_DAYS = 30;   // blood pressure + watch metrics: last 30 days
 
 /** IMP-1: push device readings to the backend (simulated devices). */
 export default function DeviceSync({ api, onNavigate }) {
-  const { t, tn } = useI18n();
+  const { t, tn, lang } = useI18n();
+  const devices = ({en:[["Smart scale","Weight · BMI · Body fat"],["Blood pressure cuff","Systolic · Diastolic"],["Smart watch","Heart rate · SpO₂ · Breathing · Temperature"]],fr:[["Balance connectée","Poids · IMC · Masse grasse"],["Tensiomètre","Systolique · Diastolique"],["Montre connectée","Fréquence cardiaque · SpO₂ · Respiration · Température"]],zh:[["智能体重秤","体重 · BMI · 体脂"],["血压计","收缩压 · 舒张压"],["智能手表","心率 · 血氧 · 呼吸 · 体温"]]})[lang] || [["Smart scale","Weight · BMI · Body fat"],["Blood pressure cuff","Systolic · Diastolic"],["Smart watch","Heart rate · SpO₂ · Breathing · Temperature"]];
   const [busy, setBusy] = useState(null);          // null | "latest" | "history"
   const [progress, setProgress] = useState(null);  // {i, n} while loading history
   const [result, setResult] = useState(null);      // {kind, synced, flagged}
@@ -58,6 +59,7 @@ export default function DeviceSync({ api, onNavigate }) {
     <div className="card">
       <h3>{t("sync.title")}</h3>
       <p className="hint">{t("sync.intro")}</p>
+      <div className="device-list">{devices.map(([name, detail]) => <div className="device-tile" key={name}><strong>{name}</strong><span>{detail}</span></div>)}</div>
       <button type="button" disabled={busy !== null} onClick={syncLatest}>
         {busy === "latest" ? t("sync.syncing") : t("sync.button")}
       </button>
@@ -74,6 +76,7 @@ export default function DeviceSync({ api, onNavigate }) {
           : historyLoaded ? t("sync.historyLoaded") : t("sync.loadHistory")}
       </button>
 
+      {progress && <progress value={progress.i} max={progress.n} aria-label={t("sync.loadingBatch", progress)} />}
       <div role="status" aria-live="polite">
         {result && (
           <Message kind={result.kind === "partial" ? "warn" : "ok"}>

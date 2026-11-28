@@ -106,6 +106,7 @@ export default function SignIn({ api, notice, onSignedIn }) {
         {register && (
           <>
             <p className="hint" style={{ marginTop: -5 }}>{t("signin.passwordHint")}</p>
+            <label className="field-label" htmlFor="confirm">{t("signin.confirmPassword")}</label>
             <input
               id="confirm"
               type="password"
