@@ -88,10 +88,12 @@ export default function AddMeasurement({ api, rules, metrics, onNavigate, onToas
       </div>
 
       <form onSubmit={submit} noValidate>
-        <select aria-label={t("common.metric")} value={currentMetric} onChange={changeMetric}>
+        <label className="field-label" htmlFor="measurement-metric">{t("common.metric")}</label>
+        <select id="measurement-metric" aria-label={t("common.metric")} value={currentMetric} onChange={changeMetric}>
           {Object.keys(metrics).map(k => <option key={k} value={k}>{metricLabel(k, metrics)}</option>)}
         </select>
-        <input
+        <label className="field-label" htmlFor="measurement-value">{t("common.value")}</label>
+        <input id="measurement-value"
           type="number"
           step="any"
           aria-label={t("common.value")}
@@ -99,11 +101,13 @@ export default function AddMeasurement({ api, rules, metrics, onNavigate, onToas
           value={value}
           onChange={e => { setValue(e.target.value); setPending(null); }}
         />
-        <select aria-label={t("common.unit")} value={currentUnit} onChange={e => { setUnit(e.target.value); setPending(null); }}>
+        <label className="field-label" htmlFor="measurement-unit">{t("common.unit")}</label>
+        <select id="measurement-unit" aria-label={t("common.unit")} value={currentUnit} onChange={e => { setUnit(e.target.value); setPending(null); }}>
           {units.map(u => <option key={u}>{u}</option>)}
         </select>
         {normal && <p className="hint" style={{ marginTop: -5 }}>{t("add.normalRange", { lo: normal[0], hi: normal[1], unit: currentUnit })}</p>}
-        <input type="datetime-local" aria-label={t("common.dateTime")} value={when} onChange={e => setWhen(e.target.value)} />
+        <label className="field-label" htmlFor="measurement-time">{t("common.dateTime")}</label>
+        <input id="measurement-time" type="datetime-local" aria-label={t("common.dateTime")} value={when} onChange={e => setWhen(e.target.value)} />
         <button type="submit" disabled={busy}>{t("add.save")}</button>
       </form>
     </div>
