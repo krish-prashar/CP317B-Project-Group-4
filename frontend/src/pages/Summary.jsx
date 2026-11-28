@@ -4,7 +4,8 @@ import Message, { ApiErrorMessage, FlagBadge } from "../components/Message.jsx";
 import InsightsCard from "../components/InsightsCard.jsx";
 import { useMeasurements } from "../hooks/useMeasurements.js";
 import { asDate, fmtDate, fmtDay, metricLabel, toDateInput } from "../lib/format.js";
-import { useI18n } from "../lib/i18n.js";
+import { translateFlag, useI18n } from "../lib/i18n.js";
+import { BP, bpFlagText, combineBp, isBpPart, mergeBpKeys } from "../lib/bloodPressure.js";
 import { readPref, writePref } from "../lib/session.js";
 
 const DEFAULT_SHOWN = ["weight", "bmi", "body_fat", "heart_rate"];
@@ -21,15 +22,19 @@ export default function Summary({ api, metrics, user, onNavigate, onToast }) {
   const exportRef = useRef(null);                      // SHARE-1: the area that becomes the image
 
   // Readings arrive newest first, so the first one per metric is the latest.
+  // Systolic + diastolic readings taken together are merged into one "blood_pressure" row.
   const latest = {};
-  for (const m of data) if (!latest[m.metric]) latest[m.metric] = m;
+  for (const m of combineBp(data)) if (!latest[m.metric]) latest[m.metric] = m;
 
   // Known metrics first, then any other metric that exists in the data (e.g. from a device).
-  const keys = [...new Set([...Object.keys(metrics), ...data.map(d => d.metric)])];
-  const visibleKeys = keys.filter(k => shown.includes(k));
+  const keys = mergeBpKeys([...new Set([...Object.keys(metrics), ...data.map(d => d.metric)])]);
+  // Older saved choices may still name systolic/diastolic separately.
+  const isShown = k => shown.includes(k) || (k === BP && shown.some(isBpPart));
+  const visibleKeys = keys.filter(isShown);
 
   function toggle(key) {
-    const next = shown.includes(key) ? shown.filter(k => k !== key) : [...shown, key];
+    const rest = shown.filter(k => k !== key && !(key === BP && isBpPart(k)));
+    const next = isShown(key) ? rest : [...rest, key];
     setShown(next);
     writePref(prefKey, next);
   }
@@ -80,7 +85,9 @@ export default function Summary({ api, metrics, user, onNavigate, onToast }) {
             <>
               <div className="val">{m.value} <small>{m.unit}</small></div>
               <div className="when">{fmtDate(asDate(m.timestamp))}</div>
-              <FlagBadge reason={m.flag_reason} />
+              {k === BP
+                ? m.flags.length > 0 && <div className="flag">⚠ {bpFlagText(m, t, translateFlag)}</div>
+                : <FlagBadge reason={m.flag_reason} />}
             </>
           ) : (
             <div className="when">{t("summary.noMetricReadings")}</div>
@@ -97,7 +104,7 @@ export default function Summary({ api, metrics, user, onNavigate, onToast }) {
       <div className="metric-picker">
         {keys.map(k => (
           <label key={k}>
-            <input type="checkbox" checked={shown.includes(k)} onChange={() => toggle(k)} /> {metricLabel(k, metrics)}
+            <input type="checkbox" checked={isShown(k)} onChange={() => toggle(k)} /> {metricLabel(k, metrics)}
           </label>
         ))}
       </div>

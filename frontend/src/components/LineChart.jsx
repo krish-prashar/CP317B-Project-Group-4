@@ -5,14 +5,18 @@ import { locale, translateFlag, useI18n } from "../lib/i18n.js";
 const W = 640, H = 300, L = 56, R = 28, T = 16, B = 44;   // size and margins (SVG units)
 
 /**
- * Line chart of one metric over a date range.
+ * Line chart over a date range: one metric (`points`), or several lines (`series`,
+ * e.g. systolic + diastolic blood pressure).
  * points: [{t: Date, v: number, flag: string|null}] sorted oldest -> newest
+ * series: [{points, label, cls}]  (cls = extra CSS class for that line, e.g. "dia")
  * normal: [low, high] range to shade, or undefined
  */
-export default function LineChart({ points, start, end, unit, name, normal }) {
+export default function LineChart({ points, series, start, end, unit, name, normal }) {
   const { t } = useI18n();
+  const lines = series || [{ points, cls: "" }];
+  const allPoints = lines.flatMap(s => s.points);
   const t0 = start.getTime(), t1 = end.getTime();
-  const yTicks = niceTicks(Math.min(...points.map(p => p.v)), Math.max(...points.map(p => p.v)));
+  const yTicks = niceTicks(Math.min(...allPoints.map(p => p.v)), Math.max(...allPoints.map(p => p.v)));
   const y0 = yTicks[0], y1 = yTicks.at(-1);
 
   const x = t => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
@@ -48,19 +52,23 @@ export default function LineChart({ points, start, end, unit, name, normal }) {
       <text className="axis-label" x={14} y={midY} textAnchor="middle" transform={`rotate(-90 14 ${midY})`}>{`${name} (${unit})`}</text>
       <text className="axis-label" x={(L + W - R) / 2} y={H - 6} textAnchor="middle">{t("chart.date")}</text>
 
-      {points.length > 1 && (
-        <polyline className="line" points={points.map(p => `${x(p.t.getTime())},${y(p.v)}`).join(" ")} />
-      )}
-      {points.map(p => (
-        <circle
-          key={p.id}
-          className={"pt" + (p.flag ? " flagged" : "")}
-          cx={x(p.t.getTime())}
-          cy={y(p.v)}
-          r={p.flag ? 5 : 4}
-        >
-          <title>{`${p.v} ${unit} — ${fmtDate(p.t)}${p.flag ? "\n⚠ " + translateFlag(p.flag) : ""}`}</title>
-        </circle>
+      {lines.map((s, i) => (
+        <g key={s.label || i}>
+          {s.points.length > 1 && (
+            <polyline className={`line ${s.cls}`} points={s.points.map(p => `${x(p.t.getTime())},${y(p.v)}`).join(" ")} />
+          )}
+          {s.points.map(p => (
+            <circle
+              key={p.id}
+              className={`pt ${s.cls}` + (p.flag ? " flagged" : "")}
+              cx={x(p.t.getTime())}
+              cy={y(p.v)}
+              r={p.flag ? 5 : 4}
+            >
+              <title>{`${s.label ? s.label + ": " : ""}${p.v} ${unit} — ${fmtDate(p.t)}${p.flag ? "\n⚠ " + translateFlag(p.flag) : ""}`}</title>
+            </circle>
+          ))}
+        </g>
       ))}
     </svg>
   );

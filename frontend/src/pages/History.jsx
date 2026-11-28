@@ -3,6 +3,7 @@ import { ApiErrorMessage } from "../components/Message.jsx";
 import { useMeasurements } from "../hooks/useMeasurements.js";
 import { asDate, fmtDate, metricLabel } from "../lib/format.js";
 import { inSentence, translateFlag, useI18n } from "../lib/i18n.js";
+import { BP, BP_DIA, BP_SYS, bpFlagText, combineBp, mergeBpKeys } from "../lib/bloodPressure.js";
 
 const ALL = "all";   // FILTER-1: value of the "All metrics" option
 
@@ -13,7 +14,16 @@ export default function History({ api, metrics, onNavigate }) {
   const [metricFilter, setMetricFilter] = useState(ALL);   // FILTER-1
   // FILTER-1: the backend does the filtering (GET /measurements?metric=weight), so a
   // metric's full history shows even when the account has thousands of readings.
-  const { data, error, loading } = useMeasurements(api, metricFilter === ALL ? {} : { metric: metricFilter });
+  // Blood pressure is stored as two metrics, so that filter fetches both and pairs them up.
+  const isBp = metricFilter === BP;
+  const main = useMeasurements(api, metricFilter === ALL ? {} : { metric: isBp ? BP_SYS : metricFilter });
+  const dia = useMeasurements(api, isBp ? { metric: BP_DIA } : null);
+  const raw = isBp
+    ? [...main.data, ...dia.data].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+    : main.data;
+  const data = combineBp(raw);   // systolic + diastolic taken together -> one "123/78" row
+  const error = main.error || dia.error;
+  const loading = main.loading || dia.loading;
   const [flaggedOnly, setFlaggedOnly] = useState(false);
 
   const flaggedCount = data.filter(r => r.flag_reason).length;
@@ -53,7 +63,7 @@ export default function History({ api, metrics, onNavigate }) {
                   <td>{metricLabel(r.metric, metrics)}</td>
                   <td>{r.value}</td>
                   <td>{r.unit}</td>
-                  <td>{r.flag_reason && <span className="flag">⚠ {translateFlag(r.flag_reason)}</span>}</td>
+                  <td>{r.flag_reason && <span className="flag">⚠ {r.metric === BP ? bpFlagText(r, t, translateFlag) : translateFlag(r.flag_reason)}</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -75,7 +85,7 @@ export default function History({ api, metrics, onNavigate }) {
             aria-label={t("history.filterAria")}
           >
             <option value={ALL}>{t("common.allMetrics")}</option>
-            {Object.keys(metrics).map(k => <option key={k} value={k}>{metricLabel(k, metrics)}</option>)}
+            {mergeBpKeys(Object.keys(metrics)).map(k => <option key={k} value={k}>{metricLabel(k, metrics)}</option>)}
           </select>
         </label>
       </div>

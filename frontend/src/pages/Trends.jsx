@@ -5,6 +5,7 @@ import { useMeasurements } from "../hooks/useMeasurements.js";
 import { asDate, DAY_MS, fmtDay, metricLabel, toDateInput } from "../lib/format.js";
 import { inSentence, t as translate, useI18n } from "../lib/i18n.js";
 import { summarize } from "../lib/chart.js";
+import { BP, BP_DIA, BP_SYS, combineBp, formatBp, isBpPart, mergeBpKeys } from "../lib/bloodPressure.js";
 
 // label = translation key (see lib/i18n.js)
 const PRESETS = [
@@ -35,21 +36,22 @@ export default function Trends({ api, rules, metrics }) {
   const [to, setTo] = useState(() => toDateInput());
   const [unit, setUnit] = useState(null);           // null = use the most recent reading's unit
 
-  const keys = [...new Set([...all.data.map(d => d.metric), ...Object.keys(metrics)])]
+  const keys = mergeBpKeys([...new Set([...all.data.map(d => d.metric), ...Object.keys(metrics)])])
     .sort((a, b) => metricLabel(a, metrics).localeCompare(metricLabel(b, metrics), lang));
   // Default to the metric with the most recent reading.
-  const activeMetric = metric || all.data[0]?.metric || keys[0];
+  const newest = all.data[0]?.metric;
+  const activeMetric = metric || (newest && isBpPart(newest) ? BP : newest) || keys[0];
+  const isBp = activeMetric === BP;   // stored as two metrics, charted as two lines
 
   // Computed once per selection, so "now" doesn't change on every render.
   // `lang` is listed so a range error message is re-translated when the language changes.
   const range = useMemo(() => resolveRange(preset, from, to), [preset, from, to, lang]);
-  const params = all.loading || range.error ? null : {
-    metric: activeMetric,
-    start: range.start.toISOString(),
-    end: range.end.toISOString(),
-    limit: 5000,
-  };
-  const { data: rows, error, loading } = useMeasurements(api, params);
+  const span = all.loading || range.error ? null : { start: range.start.toISOString(), end: range.end.toISOString(), limit: 5000 };
+  const main = useMeasurements(api, span && { ...span, metric: isBp ? BP_SYS : activeMetric });
+  const diaQuery = useMeasurements(api, span && isBp ? { ...span, metric: BP_DIA } : null);
+  const rows = main.data;
+  const error = main.error || diaQuery.error;
+  const loading = main.loading || diaQuery.loading;
 
   // A metric can be recorded in more than one unit (kg / lb); chart one at a time.
   const units = [...new Set(rows.map(r => r.unit))];
@@ -60,6 +62,10 @@ export default function Trends({ api, rules, metrics }) {
     .sort((a, b) => a.t - b.t);
   const hidden = rows.length - points.length;
   const name = metricLabel(activeMetric, metrics);
+  const toPoints = list => list
+    .map(r => ({ id: r.id, t: asDate(r.timestamp), v: r.value, flag: r.flag_reason }))
+    .sort((a, b) => a.t - b.t);
+  const diaPoints = isBp ? toPoints(diaQuery.data.filter(r => r.unit === activeUnit)) : [];
 
   let body;
   if (range.error) body = <Message kind="err">{range.error}</Message>;
@@ -70,6 +76,45 @@ export default function Trends({ api, rules, metrics }) {
       <Message kind="warn">
         {t("trends.noReadings", { name: inSentence(name), start: fmtDay(range.start), end: fmtDay(range.end) })}
       </Message>
+    );
+  } else if (isBp) {
+    // Blood pressure: two lines, stats shown as "systolic/diastolic".
+    const s = summarize(points);
+    const d = diaPoints.length ? summarize(diaPoints) : null;
+    const both = (a, b) => `${formatBp(a, b)} ${activeUnit}`;
+    const pairs = combineBp([...rows, ...diaQuery.data]);
+    const stat = (label, value) => <div>{label}<strong>{value}</strong></div>;
+    body = (
+      <>
+        <div className="chart-legend">
+          <span><i style={{ background: "#087c7e" }} /> {t("bp.systolic")}</span>
+          <span><i style={{ background: "#4f6fd9" }} /> {t("bp.diastolic")}</span>
+        </div>
+        <div
+          className="chart"
+          role="img"
+          aria-label={t("trends.chartAria", { name, unit: activeUnit, readings: tn("unit.reading", pairs.length), start: fmtDay(range.start), end: fmtDay(range.end) })}
+        >
+          <LineChart
+            series={[
+              { points, label: t("bp.systolic"), cls: "" },
+              { points: diaPoints, label: t("bp.diastolic"), cls: "dia" },
+            ]}
+            start={range.start}
+            end={range.end}
+            unit={activeUnit}
+            name={name}
+          />
+        </div>
+        <div className="stats">
+          {stat(t("trends.statReadings"), pairs.length)}
+          {stat(t("trends.statLatest"), both(s.latest, d?.latest))}
+          {stat(t("trends.statMin"), both(s.min, d?.min))}
+          {stat(t("trends.statMax"), both(s.max, d?.max))}
+          {stat(t("trends.statAverage"), both(Math.round(s.avg), d && Math.round(d.avg)))}
+          {stat(t("trends.statFlagged"), pairs.filter(p => p.flag_reason).length)}
+        </div>
+      </>
     );
   } else {
     const s = summarize(points);

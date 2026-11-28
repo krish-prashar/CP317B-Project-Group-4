@@ -1,11 +1,4 @@
 // Multi-language support: English, French, Chinese (Simplified).
-//
-//   const { t, tn } = useI18n();        // in components (re-renders when the language changes)
-//   t("nav.summary")                    // -> "Daily Summary" / "Résumé du jour" / "每日概览"
-//   t("history.count", { n: 3 })        // {placeholders} are filled in
-//   tn("unit.reading", 3)               // plural-aware: "3 readings" / "3 mesures" / "3 条记录"
-//
-// Plain functions (validation, date formatting, API errors) import t/tn/locale directly.
 // English is the default, and any key missing in FR/ZH falls back to English.
 import { createContext, createElement, useContext, useMemo, useState } from "react";
 
@@ -237,6 +230,12 @@ const en = {
   "insight.bodyFat.veryHigh": "Your body fat is {bf}%, well above the healthy range for your age and sex ({lo}–{hi}%). A doctor can help you make a plan.",
   "insight.profile.missing": "Add your height, age and sex in Profile to get advice tailored to you.",
 
+  "metric.blood_pressure": "Blood pressure",
+  "bp.systolic": "Systolic",
+  "bp.diastolic": "Diastolic",
+  "bp.flagPart": "{part}: {reason}",
+  "add.errBp": "Enter both blood pressure numbers (systolic and diastolic).",
+  "add.normalRangeBp": "Normal range: systolic {slo}–{shi}, diastolic {dlo}–{dhi} {unit}",
   "metric.weight": "Weight",
   "metric.bmi": "BMI",
   "metric.body_fat": "Body fat",
@@ -472,6 +471,12 @@ const fr = {
   "insight.bodyFat.veryHigh": "Votre masse grasse est de {bf} %, bien au-dessus de la plage santé pour votre âge et votre sexe ({lo}–{hi} %). Un médecin peut vous aider à établir un plan.",
   "insight.profile.missing": "Ajoutez votre taille, votre âge et votre sexe dans Profil pour obtenir des conseils adaptés à vous.",
 
+  "metric.blood_pressure": "Tension artérielle",
+  "bp.systolic": "Systolique",
+  "bp.diastolic": "Diastolique",
+  "bp.flagPart": "{part} : {reason}",
+  "add.errBp": "Entrez les deux valeurs de tension (systolique et diastolique).",
+  "add.normalRangeBp": "Plage normale : systolique {slo}–{shi}, diastolique {dlo}–{dhi} {unit}",
   "metric.weight": "Poids",
   "metric.bmi": "IMC",
   "metric.body_fat": "Masse grasse",
@@ -700,6 +705,12 @@ const zh = {
   "insight.bodyFat.veryHigh": "您的体脂率为 {bf}%，远高于您这个年龄和性别的健康范围（{lo}–{hi}%）。医生可以帮助您制定计划。",
   "insight.profile.missing": "在“个人资料”中填写身高、年龄和性别，即可获得为您量身定制的建议。",
 
+  "metric.blood_pressure": "血压",
+  "bp.systolic": "收缩压",
+  "bp.diastolic": "舒张压",
+  "bp.flagPart": "{part}：{reason}",
+  "add.errBp": "请输入两个血压数值（收缩压和舒张压）。",
+  "add.normalRangeBp": "正常范围：收缩压 {slo}–{shi}，舒张压 {dlo}–{dhi} {unit}",
   "metric.weight": "体重",
   "metric.bmi": "BMI",
   "metric.body_fat": "体脂率",
