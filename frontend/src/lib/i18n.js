@@ -150,8 +150,16 @@ const en = {
   "trends.statMax": "Max",
   "trends.statAverage": "Average",
   "trends.statFlagged": "Flagged",
+  // CHART-1: chart by metric and date range
+  "trends.intro": "Choose one or more metrics and a date range. Metrics measured in the same unit share a chart.",
+  "trends.metrics": "Metrics to chart",
+  "trends.pickMetric": "Choose at least one metric to generate a chart.",
+  "trends.unitFor": "{name} unit",
+  "trends.truncated": "Only the most recent {n} readings are shown. Choose a shorter date range to see all of them.",
   "chart.normalRange": "Normal range {lo}–{hi} {unit}",
   "chart.date": "Date",
+  "chart.legendFlagged": "Flagged reading",
+  "chart.legendNormal": "Normal range",
 
   // Plurals used inside other sentences
   "unit.reading_one": "{n} reading",
@@ -394,8 +402,15 @@ const fr = {
   "trends.statMax": "Max",
   "trends.statAverage": "Moyenne",
   "trends.statFlagged": "Signalées",
+  "trends.intro": "Choisissez une ou plusieurs mesures et une période. Les mesures exprimées dans la même unité partagent un graphique.",
+  "trends.metrics": "Mesures à afficher",
+  "trends.pickMetric": "Choisissez au moins une mesure pour générer un graphique.",
+  "trends.unitFor": "Unité : {name}",
+  "trends.truncated": "Seules les {n} mesures les plus récentes sont affichées. Choisissez une période plus courte pour toutes les voir.",
   "chart.normalRange": "Plage normale {lo}–{hi} {unit}",
   "chart.date": "Date",
+  "chart.legendFlagged": "Mesure signalée",
+  "chart.legendNormal": "Plage normale",
 
   "unit.reading_one": "{n} mesure",
   "unit.reading_other": "{n} mesures",
@@ -629,8 +644,15 @@ const zh = {
   "trends.statMax": "最高",
   "trends.statAverage": "平均",
   "trends.statFlagged": "已标记",
+  "trends.intro": "选择一个或多个指标以及时间范围。单位相同的指标显示在同一图表中。",
+  "trends.metrics": "要显示的指标",
+  "trends.pickMetric": "请至少选择一个指标以生成图表。",
+  "trends.unitFor": "{name}单位",
+  "trends.truncated": "仅显示最近的 {n} 条记录。请缩短时间范围以查看全部数据。",
   "chart.normalRange": "正常范围 {lo}–{hi} {unit}",
   "chart.date": "日期",
+  "chart.legendFlagged": "已标记的记录",
+  "chart.legendNormal": "正常范围",
 
   "unit.reading_other": "{n} 条记录",
 

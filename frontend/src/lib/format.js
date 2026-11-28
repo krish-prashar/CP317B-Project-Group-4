@@ -24,4 +24,7 @@ export const toDateInput = (d = new Date()) => shiftToLocal(d).toISOString().sli
 export const metricLabel = (key, metrics = {}) =>
   metricName(key) || metrics[key]?.label || key.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 
-export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** ["weight", "BMI"] -> "weight and BMI" / "weight et BMI" / "weight和BMI", in the current language. */
+export const fmtList = items => new Intl.ListFormat(locale(), { type: "conjunction" }).format(items);
+
+export const plural =(n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

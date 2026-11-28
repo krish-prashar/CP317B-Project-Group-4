@@ -47,6 +47,13 @@ npm test                             # frontend unit + component tests
 - Below the chart: count, latest, min, max, average and number flagged.
 - `GET /measurements` now accepts `start`, `end` and `flagged` query parameters.
 
+**CHART-1, chart by metric and date range** (replaces the Historical trends story above): pick **one or more** metrics with the checkboxes on the Trends page, plus a preset or custom date range.
+- Metrics measured in the same unit share one chart with a legend (e.g. systolic + diastolic BP in mmHg). Other units get their own chart over the same dates, so every chart shows dates on one axis and values with units on the other.
+- Each metric keeps its own colour, and lines on a shared chart are also dashed differently so they can be told apart without colour.
+- If a selected metric has no readings in the range, the page says so instead of drawing an empty chart. Below the charts there is one stats row per metric.
+- The selected metrics are remembered per user, like the Daily Summary metric choice.
+- `GET /measurements` accepts `metric` more than once (`?metric=weight&metric=bmi`). A single `metric` still works as before.
+
 **Sprint 1 fixes:** the backend didn't start (missing `Body` import and `MAX_SYNC_READINGS`), and the device sync button called an endpoint that doesn't exist (`/measurements/bulk` → `/measurements/sync-device`).
 
 ## React front end

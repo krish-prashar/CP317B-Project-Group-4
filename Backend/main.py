@@ -203,7 +203,10 @@ def metric_rules():
 # ---------- Measurements ----------
 @app.get("/measurements", response_model=list[schemas.MeasurementOut], tags=["measurements"])
 def list_measurements(
-    metric: str | None = Query(default=None, description="Only return this metric, e.g. heart_rate"),
+    metric: list[str] | None = Query(
+        default=None,
+        description="Only return these metrics. Repeat for more than one, e.g. ?metric=weight&metric=bmi",
+    ),
     start: datetime | None = Query(default=None, description="Only readings taken at or after this time (ISO 8601)"),
     end: datetime | None = Query(default=None, description="Only readings taken at or before this time (ISO 8601)"),
     flagged: bool | None = Query(default=None, description="true = only flagged readings, false = only unflagged"),
@@ -213,15 +216,16 @@ def list_measurements(
     db: Session = Depends(get_db),
 ):
     """The current user's measurements, newest first (paginated with limit/offset).
-    start/end/metric power the Historical Trends chart."""
+    start/end/metric power the Trends chart (CHART-1: one or more metrics over a date range)."""
     start = schemas.to_utc(start) if start else None
     end = schemas.to_utc(end) if end else None
     if start and end and start > end:
         raise HTTPException(status_code=UNPROCESSABLE, detail="Start date must be before end date")
 
     stmt = select(models.Measurement).where(models.Measurement.user_id == current_user.id)
-    if metric:
-        stmt = stmt.where(models.Measurement.metric == metric.strip().lower())
+    metrics = {m.strip().lower() for m in metric or [] if m.strip()}
+    if metrics:
+        stmt = stmt.where(models.Measurement.metric.in_(metrics))
     if start:
         stmt = stmt.where(models.Measurement.timestamp >= start)
     if end:

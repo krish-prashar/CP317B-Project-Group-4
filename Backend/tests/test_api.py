@@ -149,6 +149,25 @@ def test_date_range_with_no_data_returns_empty_list(client):
     assert res.json() == []
 
 
+# ---------- CHART-1: chart by metric and date range ----------
+def test_several_metrics_can_be_requested_together(client):
+    add(client, "weight", 78, "kg", 3)
+    add(client, "heart_rate", 70, "bpm", 2)
+    add(client, "body_fat", 18.5, "%", 1)
+
+    res = client.get("/measurements", params=[("metric", "weight"), ("metric", "Heart_Rate "),
+                                              ("start", iso(7)), ("end", iso(0))])
+    assert res.status_code == 200
+    assert [m["metric"] for m in res.json()] == ["heart_rate", "weight"]  # body fat not asked for
+
+
+def test_single_metric_filter_still_works(client):
+    add(client, "weight", 78, "kg", 1)
+    add(client, "heart_rate", 70, "bpm", 1)
+    res = client.get("/measurements", params={"metric": "weight"})
+    assert [m["metric"] for m in res.json()] == ["weight"]
+
+
 def test_start_after_end_rejected(client):
     res = client.get("/measurements", params={"start": iso(0), "end": iso(7)})
     assert res.status_code == 422

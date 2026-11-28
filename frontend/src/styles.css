@@ -34,7 +34,8 @@ table{width:100%;border-collapse:separate;border-spacing:0;margin-top:18px;font-
 .unit-tabs button { padding: 6px; font-size: 13px; }
 .sex-options { display: flex; gap: 20px; }
 
-/* Blood pressure shown as one item: diastolic line on charts, "/" between the two inputs */
-.chart .line.dia{stroke:#4f6fd9}.chart .pt.dia{stroke:#4f6fd9}
+/* Blood pressure shown as one item: "/" between the two inputs */
 .bp-slash{align-self:flex-end;font-size:22px;color:var(--muted);padding:0 2px 14px}
 
+/* CHART-1: chart by metric and date range */
+fieldset.metric-picker{border:0;padding:0;min-width:0}.view-trends .card>.hint:first-of-type{margin:-8px 0 0}.chart-legend .legend-swatch{width:24px;height:8px;flex:none;overflow:visible}.legend-swatch line{stroke-width:3;stroke-linecap:round}.chart+.chart-legend{margin-top:28px;padding-top:18px;border-top:1px solid var(--border)}.chart-stats{overflow-x:auto;margin-top:12px}.chart-stats table{min-width:560px}.chart-stats tbody th{background:none;border-radius:0;font-size:13px;color:var(--ink);font-weight:650}.chart-stats th,.chart-stats td{white-space:nowrap;overflow-wrap:normal}.swatch{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:baseline}
