@@ -3,7 +3,7 @@ schemas.py — Pydantic models that validate request bodies and shape responses.
 """
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -24,8 +24,6 @@ def to_utc(dt: datetime) -> datetime:
 
 # ---------- Auth ----------
 # Usernames: 3-32 letters, digits, dots, dashes or underscores, starting with a letter or digit,
-# e.g. "jsmith", "john.smith", "amy_92". No "@", so sign-in can tell a username from an email.
-# Compared case-insensitively (stored lower-case).
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
 
 
@@ -153,3 +151,28 @@ class SyncSummary(BaseModel):
     metrics: list[str]                  # distinct metrics in this sync, e.g. ["bmi", "heart_rate"]
     measurements: list[MeasurementOut]  # the saved rows (with ids), newest data for the UI
     flagged: int = 0                    # how many of them are outside the normal range
+
+
+class InsightOut(BaseModel):
+    """One insight from insights.py. The frontend turns `key` + `params` into text."""
+    type: str                                   # weight_trend | bmi | resting_hr | blood_pressure | consistency | need_data
+    severity: str                               # doctor | caution | info | good
+    key: str                                    # translation key, e.g. "insight.weight.down"
+    params: dict[str, float | int | str] = {}   # numbers used in the message
+
+
+# ---------- Profile ----------
+Sex = Literal["male", "female"]
+
+
+class ProfileUpdate(BaseModel):
+    """PUT /profile. All optional; a missing field is cleared."""
+    height_cm: float | None = Field(default=None, ge=50, le=250, allow_inf_nan=False)
+    age: int | None = Field(default=None, ge=2, le=120)
+    sex: Sex | None = None
+
+
+class ProfileOut(BaseModel):
+    height_cm: float | None
+    age: int | None
+    sex: Sex | None

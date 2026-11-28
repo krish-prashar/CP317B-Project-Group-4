@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from database import Base, engine, get_db
+from insights import compute_insights
 from validation import ValidationError, check_measurement, rules_as_dict
 
 # ---------- Config ----------
@@ -62,6 +63,12 @@ def _add_missing_columns():
             else:
                 conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(32)"))
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+    # Profile fields for personalised insights.
+    users = {c["name"] for c in inspect(engine).get_columns("users")}
+    for name, sql_type in (("height_cm", "FLOAT"), ("birth_year", "INTEGER"), ("sex", "VARCHAR(10)")):
+        if name not in users:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {sql_type}"))
 
 
 app = FastAPI(title="HealthTrack API", version="0.2.0", lifespan=lifespan)
@@ -230,12 +237,57 @@ def list_measurements(
     return db.scalars(stmt).all()
 
 
+# ---------- Profile ----------
+def profile_of(user: models.User) -> dict:
+    """Height, age and sex as the API and insights.py use them. Age comes from the birth year."""
+    age = datetime.now(timezone.utc).year - user.birth_year if user.birth_year else None
+    return {"height_cm": user.height_cm, "age": age, "sex": user.sex}
+
+
+@app.get("/profile", response_model=schemas.ProfileOut, tags=["profile"])
+def read_profile(current_user: models.User = Depends(get_current_user)):
+    return profile_of(current_user)
+
+
+@app.put("/profile", response_model=schemas.ProfileOut, tags=["profile"])
+def update_profile(
+    payload: schemas.ProfileUpdate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Save height (cm), age and sex. Every field is optional; leaving one out clears it."""
+    current_user.height_cm = payload.height_cm
+    current_user.birth_year = datetime.now(timezone.utc).year - payload.age if payload.age is not None else None
+    current_user.sex = payload.sex
+    db.commit()
+    db.refresh(current_user)
+    return profile_of(current_user)
+
+
+# ---------- Insights ----------
+INSIGHTS_LOOKBACK_DAYS = 120   # every rule only looks at the last 30 days or less of each metric
+
+
+@app.get("/insights", response_model=list[schemas.InsightOut], tags=["insights"])
+def get_insights(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+   
+    since = datetime.now(timezone.utc) - timedelta(days=INSIGHTS_LOOKBACK_DAYS)
+    rows = db.scalars(
+        select(models.Measurement)
+        .where(models.Measurement.user_id == current_user.id, models.Measurement.timestamp >= since)
+    ).all()
+    return compute_insights(rows, profile=profile_of(current_user))
+
+
 @app.get("/measurements/latest", response_model=list[schemas.MeasurementOut], tags=["measurements"])
 def latest_measurements(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Newest reading of each distinct metric — powers the Daily Summary dashboard."""
+    
     # Number each user's readings per metric, newest = 1 (id breaks timestamp ties).
     ranked = (
         select(
@@ -270,8 +322,7 @@ def create_measurement(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Manually add one measurement (JSON body).
-    Impossible values are rejected (422); out-of-range values are saved with a flag."""
+   
     flag_reason = validate_reading(payload)
     measurement = models.Measurement(
         user_id=current_user.id,
@@ -303,12 +354,7 @@ def sync_device(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Simulated IoT device sync: save a batch of readings for the logged-in user.
-
-    Every reading is validated by MeasurementCreate and validation.py before anything is
-    saved, so a single impossible reading rejects the whole batch with 422. Readings that
-    are only outside the normal range are saved and flagged.
-    """
+    
     flags: list[str | None] = []
     problems: list[str] = []
     for i, reading in enumerate(readings, start=1):

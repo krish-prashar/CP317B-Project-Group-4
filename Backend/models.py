@@ -23,6 +23,10 @@ class User(Base):
     # that accounts created before this column existed can still sign in with their email.
     username: Mapped[str | None] = mapped_column(String(32), unique=True, index=True, nullable=True)
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Optional profile, used to personalise insights (BMI from height, calorie needs, body-fat ranges).
+    height_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)   # stored instead of age, so age stays current
+    sex: Mapped[str | None] = mapped_column(String(10), nullable=True)       # "male" | "female"
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

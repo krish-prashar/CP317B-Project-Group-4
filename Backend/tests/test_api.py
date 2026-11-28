@@ -222,3 +222,50 @@ def test_register_rejects_duplicate_email(client):
 def test_any_email_domain_can_register(client):
     res = client.post("/register", json={"email": "someone@gmail.com", "username": "someone", "password": "secret123"})
     assert res.status_code == 201
+
+
+# ---------- Insights ----------
+def test_insights_require_login(client):
+    del client.headers["Authorization"]
+    assert client.get("/insights").status_code == 401
+
+
+def test_insights_with_no_readings_ask_for_more_data(client):
+    res = client.get("/insights")
+    assert res.status_code == 200
+    assert [i["key"] for i in res.json()] == ["insight.needData", "insight.profile.missing"]
+
+
+def test_insights_report_bmi_and_blood_pressure(client):
+    add(client, "bmi", 24.0, "kg/m²")
+    for d in range(3):
+        add(client, "blood_pressure_systolic", 145, "mmHg", days_ago=d)
+        add(client, "blood_pressure_diastolic", 92, "mmHg", days_ago=d)
+    found = {i["type"]: i for i in client.get("/insights").json()}
+    assert found["bmi"]["key"] == "insight.bmi.healthy"
+    assert found["blood_pressure"]["severity"] == "doctor"
+    assert client.get("/insights").json()[0]["type"] == "blood_pressure"   # most important first
+
+
+# ---------- Profile ----------
+def test_profile_starts_empty_and_can_be_saved(client):
+    assert client.get("/profile").json() == {"height_cm": None, "age": None, "sex": None}
+    res = client.put("/profile", json={"height_cm": 178, "age": 35, "sex": "male"})
+    assert res.status_code == 200
+    assert res.json() == {"height_cm": 178, "age": 35, "sex": "male"}
+    assert client.get("/profile").json()["age"] == 35
+
+
+@pytest.mark.parametrize("bad", [{"height_cm": 20}, {"height_cm": 400}, {"age": 0}, {"age": 150}, {"sex": "other"}])
+def test_profile_rejects_impossible_values(client, bad):
+    assert client.put("/profile", json=bad).status_code == 422
+
+
+def test_profile_personalises_insights(client):
+    add(client, "weight", 85, "kg")
+    assert "profile" in {i["type"] for i in client.get("/insights").json()}        # asks for a profile first
+    client.put("/profile", json={"height_cm": 178, "age": 35, "sex": "male"})
+    found = {i["type"]: i for i in client.get("/insights").json()}
+    assert "profile" not in found
+    assert found["healthy_weight"]["key"] == "insight.healthyWeight.above"
+    assert found["calories"]["key"] == "insight.calories.lose"

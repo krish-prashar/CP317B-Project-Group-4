@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import html2canvas from "html2canvas";                                   // SHARE-1
 import Message, { ApiErrorMessage, FlagBadge } from "../components/Message.jsx";
+import InsightsCard from "../components/InsightsCard.jsx";
 import { useMeasurements } from "../hooks/useMeasurements.js";
 import { asDate, fmtDate, fmtDay, metricLabel, toDateInput } from "../lib/format.js";
 import { useI18n } from "../lib/i18n.js";
@@ -119,6 +120,8 @@ export default function Summary({ api, metrics, user, onNavigate, onToast }) {
         <h3>{t("summary.title")}</h3>
         <p className="hint">{fmtDay(new Date())}</p>
         <div className="summary-grid">{body}</div>
+        {/* Insights are part of the exported image too */}
+        {!loading && !error && <InsightsCard api={api} onNavigate={onNavigate} />}
       </div>
     </div>
   );

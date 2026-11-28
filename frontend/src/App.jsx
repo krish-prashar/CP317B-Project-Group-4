@@ -11,6 +11,7 @@ import AddMeasurement from "./pages/AddMeasurement.jsx";
 import DeviceSync from "./pages/DeviceSync.jsx";
 import History from "./pages/History.jsx";
 import Trends from "./pages/Trends.jsx";
+import Profile from "./pages/Profile.jsx";
 
 // label = translation key (see lib/i18n.js)
 const VIEWS = [
@@ -19,6 +20,7 @@ const VIEWS = [
   { id: "sync",    label: "nav.sync",    Page: DeviceSync },
   { id: "history", label: "nav.history", Page: History },
   { id: "trends",  label: "nav.trends",  Page: Trends },
+  { id: "profile", label: "nav.profile", Page: Profile },
 ];
 
 export default function App() {
