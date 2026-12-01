@@ -1,6 +1,5 @@
 # HealthTrack
 CP317B Group 4.
 
-Milestone 1 materials:
-- [Project document](docs/milestone-01.md)
-- `submission/Group4-Blog.xlsx`
+website - https://cp317b-project-group-4.onrender.com/
+backend - https://healthtrack-ts18.onrender.com
