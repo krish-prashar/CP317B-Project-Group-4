@@ -9,7 +9,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, status
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
@@ -22,6 +23,8 @@ import schemas
 from database import Base, engine, get_db
 from insights import compute_insights
 from validation import ValidationError, check_measurement, rules_as_dict
+import devices
+from providers import withings
 
 # ---------- Config ----------
 # Set a real secret in production:  export HEALTHTRACK_SECRET_KEY="some-long-random-string"
@@ -32,6 +35,22 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 1 day
 BCRYPT_MAX_BYTES = 72  # bcrypt ignores (newer versions reject) anything past 72 bytes
 MAX_SYNC_READINGS = 500  # largest batch a device may push in one sync
 UNPROCESSABLE = 422  # status name differs between Starlette versions, so use the number
+
+# Frontends allowed to call this API (CORS) and to be returned to after connecting a device.
+FRONTEND_ORIGINS = [
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+    "http://localhost:3000",
+    "https://cp317b-project-group-4.onrender.com",
+]
+
+# Withings app credentials (Withings Developer Dashboard). Set these on Render -> Environment;
+# never commit the secret. The redirect URI must also be registered in the Withings dashboard.
+WITHINGS_CLIENT_ID = os.getenv("WITHINGS_CLIENT_ID", "")
+WITHINGS_CLIENT_SECRET = os.getenv("WITHINGS_CLIENT_SECRET", "")
+WITHINGS_REDIRECT_URI = os.getenv("WITHINGS_REDIRECT_URI", "")
+DEVICE_SYNC_COOLDOWN = timedelta(seconds=60)   # Withings asks apps not to poll too often
+FIRST_SYNC_DAYS = 365                          # how far back the first Withings sync goes
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -63,6 +82,15 @@ def _add_missing_columns():
             else:
                 conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(32)"))
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+    # Connected devices: where each reading came from + the device's own ID (no duplicates on re-sync).
+    existing = {c["name"] for c in inspect(engine).get_columns("measurements")}
+    for name, sql_type in (("source", "VARCHAR(20)"), ("external_id", "VARCHAR(80)")):
+        if name not in existing:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE measurements ADD COLUMN {name} {sql_type}"))
+    with engine.begin() as conn:
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_measurements_user_external "
+                          "ON measurements (user_id, external_id)"))
     # Profile fields for personalised insights.
     users = {c["name"] for c in inspect(engine).get_columns("users")}
     for name, sql_type in (("height_cm", "FLOAT"), ("birth_year", "INTEGER"), ("sex", "VARCHAR(10)")):
@@ -74,7 +102,7 @@ def _add_missing_columns():
 app = FastAPI(title="HealthTrack API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:3000", "https://cp317b-project-group-4.onrender.com"], # frontend port
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -401,3 +429,184 @@ def sync_device(
         measurements=saved,
         flagged=sum(1 for m in saved if m.flag_reason),
     )
+
+
+# ---------- Connected devices: Withings (cloud OAuth 2.0) ----------
+# Flow: the app asks /devices/withings/connect for a sign-in link -> the user signs in on
+# Withings -> Withings sends them to /withings/callback with a one-time code -> we swap it for
+# tokens (stored encrypted) -> /devices/withings/sync pulls new readings into `measurements`.
+def _withings_configured() -> bool:
+    return bool(WITHINGS_CLIENT_ID and WITHINGS_CLIENT_SECRET and WITHINGS_REDIRECT_URI)
+
+
+def _require_withings():
+    if not _withings_configured():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Withings is not set up on this server yet")
+
+
+def _connection(db: Session, user_id: int, provider: str) -> models.DeviceConnection | None:
+    return db.scalar(select(models.DeviceConnection).where(
+        models.DeviceConnection.user_id == user_id, models.DeviceConnection.provider == provider))
+
+
+def _save_tokens(conn: models.DeviceConnection, tokens: dict) -> None:
+    conn.access_token = devices.encrypt_token(tokens["access_token"], SECRET_KEY)
+    conn.refresh_token = devices.encrypt_token(tokens["refresh_token"], SECRET_KEY)
+    conn.expires_at = datetime.now(timezone.utc) + timedelta(seconds=tokens["expires_in"])
+
+
+def _back_to_app(return_to: str, outcome: str) -> RedirectResponse:
+    base = return_to if return_to in FRONTEND_ORIGINS else FRONTEND_ORIGINS[0]
+    return RedirectResponse(f"{base}/?withings={outcome}", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.get("/devices", response_model=list[schemas.DeviceStatus], tags=["devices"])
+def list_devices(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Which device accounts this user has connected (Withings for now)."""
+    conn = _connection(db, current_user.id, withings.PROVIDER)
+    return [schemas.DeviceStatus(
+        provider=withings.PROVIDER,
+        configured=_withings_configured(),
+        connected=conn is not None,
+        connected_at=conn.connected_at if conn else None,
+        last_sync_at=conn.last_sync_at if conn else None,
+    )]
+
+
+@app.get("/devices/withings/connect", response_model=schemas.DeviceConnectOut, tags=["devices"])
+def withings_connect(
+    return_to: str = Query(default=FRONTEND_ORIGINS[0], description="Frontend address to come back to"),
+    demo: bool = Query(default=False, description="Sign in as Withings' demo user (no device needed)"),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Sign-in link for Withings. The signed `state` remembers who asked and where to return."""
+    _require_withings()
+    if return_to not in FRONTEND_ORIGINS:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown frontend address")
+    state = devices.make_state(current_user.id, withings.PROVIDER, return_to, SECRET_KEY, ALGORITHM)
+    return {"url": withings.authorize_url(WITHINGS_CLIENT_ID, WITHINGS_REDIRECT_URI, state, demo=demo)}
+
+
+@app.api_route("/withings/callback", methods=["GET", "HEAD", "POST"], tags=["devices"])
+def withings_callback(
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Withings sends the user back here after sign-in. Without any parameters it just answers
+    200, which is what the Withings dashboard's URL check needs."""
+    if not code and not state and not error:
+        return {"status": "ok", "app": "HealthTrack API"}
+    info = devices.read_state(state or "", withings.PROVIDER, SECRET_KEY, ALGORITHM)
+    if info is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="This Withings sign-in link has expired or is invalid. Start again from HealthTrack.")
+    if error or not code:                       # the user clicked "Cancel" on Withings
+        return _back_to_app(info["return_to"], "denied")
+    user = db.get(models.User, info["user_id"])
+    if user is None or not _withings_configured():
+        return _back_to_app(info["return_to"], "error")
+    try:
+        tokens = withings.exchange_code(WITHINGS_CLIENT_ID, WITHINGS_CLIENT_SECRET, code, WITHINGS_REDIRECT_URI)
+    except withings.WithingsError:
+        return _back_to_app(info["return_to"], "error")
+
+    conn = _connection(db, user.id, withings.PROVIDER)
+    if conn is None:
+        conn = models.DeviceConnection(user_id=user.id, provider=withings.PROVIDER)
+        db.add(conn)
+    if conn.external_user_id != tokens["userid"]:   # new or different Withings account: sync from scratch
+        conn.last_update = None
+        conn.last_sync_at = None
+    conn.external_user_id = tokens["userid"]
+    conn.connected_at = datetime.now(timezone.utc)
+    _save_tokens(conn, tokens)
+    db.commit()
+    return _back_to_app(info["return_to"], "connected")
+
+
+@app.post("/devices/withings/sync", response_model=schemas.DeviceSyncOut, tags=["devices"])
+def withings_sync(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Pull readings added on Withings since the last sync. Already-saved readings are skipped,
+    out-of-range ones are saved and flagged, impossible ones are skipped."""
+    _require_withings()
+    conn = _connection(db, current_user.id, withings.PROVIDER)
+    if conn is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Withings is not connected")
+    now = datetime.now(timezone.utc)
+    if conn.last_sync_at and now - schemas.to_utc(conn.last_sync_at) < DEVICE_SYNC_COOLDOWN:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="Please wait a minute between Withings syncs")
+
+    access = devices.decrypt_token(conn.access_token, SECRET_KEY)
+    refresh = devices.decrypt_token(conn.refresh_token, SECRET_KEY)
+    if not access or not refresh:               # secret key changed: the saved tokens are unusable
+        db.delete(conn)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Please connect Withings again")
+
+    try:
+        if schemas.to_utc(conn.expires_at) <= now + timedelta(seconds=60):
+            tokens = withings.refresh_tokens(WITHINGS_CLIENT_ID, WITHINGS_CLIENT_SECRET, refresh)
+            _save_tokens(conn, tokens)
+            db.commit()                         # keep the new refresh token even if the fetch fails
+            access = tokens["access_token"]
+        since = conn.last_update or int((now - timedelta(days=FIRST_SYNC_DAYS)).timestamp())
+        groups, updatetime = withings.fetch_measure_groups(access, since)
+    except withings.WithingsError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+
+    readings, heights = withings.parse_groups(groups)
+    if heights and not current_user.height_cm:  # fill in the profile height from the scale
+        current_user.height_cm = max(heights)[1]
+    readings += withings.bmi_readings(readings, current_user.height_cm)
+
+    ids = [r["external_id"] for r in readings]
+    existing = set(db.scalars(select(models.Measurement.external_id).where(
+        models.Measurement.user_id == current_user.id, models.Measurement.external_id.in_(ids)))) if ids else set()
+    saved: list[models.Measurement] = []
+    skipped = 0
+    for r in readings:
+        if r["external_id"] in existing:
+            skipped += 1
+            continue
+        try:
+            flag_reason = check_measurement(r["metric"], r["value"], r["unit"])
+        except ValidationError:
+            skipped += 1
+            continue
+        existing.add(r["external_id"])
+        m = models.Measurement(
+            user_id=current_user.id, metric=r["metric"], value=r["value"], unit=r["unit"],
+            timestamp=r["timestamp"], flag_reason=flag_reason,
+            source=withings.PROVIDER, external_id=r["external_id"],
+        )
+        db.add(m)
+        saved.append(m)
+
+    conn.last_update = updatetime or conn.last_update
+    conn.last_sync_at = now
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Could not save readings")
+
+    return schemas.DeviceSyncOut(
+        synced=len(saved),
+        skipped=skipped,
+        flagged=sum(1 for m in saved if m.flag_reason),
+        metrics=sorted({m.metric for m in saved}),
+    )
+
+
+@app.delete("/devices/withings", status_code=status.HTTP_204_NO_CONTENT, tags=["devices"])
+def withings_disconnect(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Forget the Withings connection (tokens). Readings already imported are kept."""
+    conn = _connection(db, current_user.id, withings.PROVIDER)
+    if conn is not None:
+        db.delete(conn)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

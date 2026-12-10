@@ -3,7 +3,7 @@ models.py — SQLAlchemy ORM tables: users and measurements.
 """
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -47,9 +47,35 @@ class Measurement(Base):
     # Set when the value is outside the normal range for its metric (see validation.py).
     # NULL means the reading passed every check.
     flag_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Where the reading came from: None = typed in / simulated sync, "withings" = Withings account.
+    source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # The device's own ID for the reading ("withings:<group>:<type>"), so a re-sync never duplicates it.
+    external_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     owner: Mapped["User"] = relationship(back_populates="measurements")
 
-    # Speeds up the dashboard query: "latest value of each metric for this user".
-    __table_args__ = (Index("ix_measurements_user_metric_time", "user_id", "metric", "timestamp"),)
+    __table_args__ = (
+        # Speeds up the dashboard query: "latest value of each metric for this user".
+        Index("ix_measurements_user_metric_time", "user_id", "metric", "timestamp"),
+        # Each device reading is stored once per user (NULLs, i.e. manual readings, are not limited).
+        Index("ix_measurements_user_external", "user_id", "external_id", unique=True),
+    )
+
+
+class DeviceConnection(Base):
+    """A user's connected cloud device account (e.g. Withings). Tokens are stored encrypted."""
+    __tablename__ = "device_connections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)          # "withings"
+    external_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)            # encrypted (devices.py)
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False)           # encrypted (devices.py)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_update: Mapped[int | None] = mapped_column(Integer, nullable=True)    # provider's "updated since" marker
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (UniqueConstraint("user_id", "provider", name="uq_device_user_provider"),)

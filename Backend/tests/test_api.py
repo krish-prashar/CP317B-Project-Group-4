@@ -288,3 +288,147 @@ def test_profile_personalises_insights(client):
     assert "profile" not in found
     assert found["healthy_weight"]["key"] == "insight.healthyWeight.above"
     assert found["calories"]["key"] == "insight.calories.lose"
+
+
+# ---------- Connected devices: Withings (Withings itself is faked; no network) ----------
+from urllib.parse import parse_qs, urlparse
+
+from providers import withings as withings_api
+
+WITHINGS_CB = "https://api.example/withings/callback"
+
+
+@pytest.fixture()
+def withings_on(monkeypatch):
+    """Pretend the server has Withings credentials, and fake every call to Withings."""
+    monkeypatch.setattr(main, "WITHINGS_CLIENT_ID", "client-1")
+    monkeypatch.setattr(main, "WITHINGS_CLIENT_SECRET", "secret-1")
+    monkeypatch.setattr(main, "WITHINGS_REDIRECT_URI", WITHINGS_CB)
+    monkeypatch.setattr(main, "DEVICE_SYNC_COOLDOWN", timedelta(0))
+    calls = {"exchange": 0, "refresh": 0, "fetch": []}
+
+    def exchange(client_id, secret, code, redirect_uri):
+        calls["exchange"] += 1
+        assert (client_id, secret, redirect_uri) == ("client-1", "secret-1", WITHINGS_CB)
+        return {"access_token": "acc-1", "refresh_token": "ref-1", "expires_in": 10800, "userid": "w-42"}
+
+    def refresh(client_id, secret, refresh_token):
+        calls["refresh"] += 1
+        return {"access_token": "acc-2", "refresh_token": "ref-2", "expires_in": 10800, "userid": "w-42"}
+
+    ts = int((datetime.now(timezone.utc) - timedelta(days=1)).timestamp())
+    groups = [
+        {"grpid": 501, "date": ts, "category": 1, "measures": [
+            {"type": 1, "value": 7840, "unit": -2}, {"type": 6, "value": 1830, "unit": -2}]},
+        {"grpid": 502, "date": ts + 60, "category": 1, "measures": [
+            {"type": 10, "value": 150, "unit": 0}, {"type": 9, "value": 78, "unit": 0}]},
+        {"grpid": 503, "date": ts + 120, "category": 1, "measures": [{"type": 4, "value": 1780, "unit": -3}]},
+    ]
+
+    def fetch(access_token, lastupdate):
+        calls["fetch"].append((access_token, lastupdate))
+        return groups, 1_900_000_000
+
+    monkeypatch.setattr(withings_api, "exchange_code", exchange)
+    monkeypatch.setattr(withings_api, "refresh_tokens", refresh)
+    monkeypatch.setattr(withings_api, "fetch_measure_groups", fetch)
+    return calls
+
+
+def connect(client, demo=False):
+    """Run the whole sign-in: get the link, then come back to the callback as Withings would."""
+    res = client.get("/devices/withings/connect", params={"return_to": "http://localhost:5500", "demo": demo})
+    assert res.status_code == 200
+    q = {k: v[0] for k, v in parse_qs(urlparse(res.json()["url"]).query).items()}
+    cb = client.get("/withings/callback", params={"code": "one-time", "state": q["state"]}, follow_redirects=False)
+    return q, cb
+
+
+def test_withings_not_configured_is_reported(client, monkeypatch):
+    monkeypatch.setattr(main, "WITHINGS_CLIENT_ID", "")    # ignore any real settings on this machine
+    assert client.get("/devices").json()[0] == {
+        "provider": "withings", "configured": False, "connected": False, "connected_at": None, "last_sync_at": None}
+    assert client.get("/devices/withings/connect").status_code == 503
+
+
+def test_callback_without_params_answers_200_for_the_withings_url_check(client):
+    assert client.get("/withings/callback").status_code == 200
+
+
+def test_connect_link_and_callback_save_encrypted_tokens(client, withings_on):
+    q, cb = connect(client, demo=True)
+    assert q["client_id"] == "client-1" and q["redirect_uri"] == WITHINGS_CB
+    assert q["scope"] == "user.metrics" and q["mode"] == "demo"
+    assert cb.status_code == 303 and cb.headers["location"] == "http://localhost:5500/?withings=connected"
+    assert withings_on["exchange"] == 1
+    status_now = client.get("/devices").json()[0]
+    assert status_now["configured"] and status_now["connected"]
+    # tokens are not stored in plain text
+    db = next(main.app.dependency_overrides[get_db]())
+    stored = db.query(main.models.DeviceConnection).one()
+    assert "acc-1" not in stored.access_token and "ref-1" not in stored.refresh_token
+
+
+def test_callback_rejects_forged_state(client, withings_on):
+    res = client.get("/withings/callback", params={"code": "x", "state": "forged"}, follow_redirects=False)
+    assert res.status_code == 400
+    assert withings_on["exchange"] == 0
+
+
+def test_connect_rejects_unknown_return_address(client, withings_on):
+    res = client.get("/devices/withings/connect", params={"return_to": "https://evil.example"})
+    assert res.status_code == 400
+
+
+def test_user_cancelling_on_withings_returns_denied(client, withings_on):
+    res = client.get("/devices/withings/connect", params={"return_to": "http://localhost:5500"})
+    state = parse_qs(urlparse(res.json()["url"]).query)["state"][0]
+    cb = client.get("/withings/callback", params={"error": "access_denied", "state": state}, follow_redirects=False)
+    assert cb.headers["location"].endswith("?withings=denied")
+
+
+def test_sync_imports_readings_then_skips_them_next_time(client, withings_on):
+    connect(client)
+    first = client.post("/devices/withings/sync")
+    assert first.status_code == 200
+    body = first.json()
+    # weight, body fat, systolic (150 -> flagged), diastolic, plus BMI from the scale's height
+    assert body["synced"] == 5 and body["flagged"] == 1
+    assert set(body["metrics"]) == {"weight", "body_fat", "blood_pressure_systolic", "blood_pressure_diastolic", "bmi"}
+    assert client.get("/profile").json()["height_cm"] == 178.0          # filled in from Withings
+    rows = client.get("/measurements").json()
+    assert {r["source"] for r in rows} == {"withings"}
+    bmi = next(r for r in rows if r["metric"] == "bmi")
+    assert bmi["value"] == 24.7
+
+    again = client.post("/devices/withings/sync").json()
+    assert again["synced"] == 0 and again["skipped"] == 5               # no duplicates
+    assert len(client.get("/measurements").json()) == 5
+    assert withings_on["fetch"][1][1] == 1_900_000_000                  # second sync asks only for newer data
+
+
+def test_sync_refreshes_an_expired_token(client, withings_on):
+    connect(client)
+    db = next(main.app.dependency_overrides[get_db]())
+    conn = db.query(main.models.DeviceConnection).one()
+    conn.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    db.commit()
+    assert client.post("/devices/withings/sync").status_code == 200
+    assert withings_on["refresh"] == 1
+    assert withings_on["fetch"][-1][0] == "acc-2"                       # used the new access token
+
+
+def test_sync_requires_a_connection_and_respects_cooldown(client, withings_on, monkeypatch):
+    assert client.post("/devices/withings/sync").status_code == 404
+    connect(client)
+    monkeypatch.setattr(main, "DEVICE_SYNC_COOLDOWN", timedelta(minutes=1))
+    assert client.post("/devices/withings/sync").status_code == 200
+    assert client.post("/devices/withings/sync").status_code == 429
+
+
+def test_disconnect_keeps_imported_readings(client, withings_on):
+    connect(client)
+    client.post("/devices/withings/sync")
+    assert client.delete("/devices/withings").status_code == 204
+    assert client.get("/devices").json()[0]["connected"] is False
+    assert len(client.get("/measurements").json()) == 5

@@ -39,7 +39,7 @@ export default function App() {
   const copy = ({en:{skip:"Skip to content",workspace:"Workspace",heading:"Health data. Clearly connected.",footer:"Measurements are not a diagnosis."},fr:{skip:"Aller au contenu",workspace:"Espace de travail",heading:"Vos données de santé, en un seul endroit.",footer:"Les mesures ne constituent pas un diagnostic."},zh:{skip:"跳转到内容",workspace:"工作区",heading:"健康数据，清晰呈现。",footer:"测量结果不构成诊断。"}})[lang] || {skip:"Skip to content",workspace:"Workspace",heading:"Health data. Clearly connected.",footer:"Measurements are not a diagnosis."};
   const [session, setSession] = useState(loadSession);
   const [notice, setNotice] = useState("");
-  const [view, setView] = useState("summary");
+  const [view, setView] = useState(() => new URLSearchParams(window.location.search).has("withings") ? "sync" : "summary");
   const [toast, setToast] = useState("");
   const { rules, metrics } = useRules();
   const signIn = useCallback((token, email, username) => {

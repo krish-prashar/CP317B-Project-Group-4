@@ -126,6 +126,7 @@ class MeasurementOut(BaseModel):
     unit: str
     timestamp: datetime
     flag_reason: str | None = None  # set when the value is outside the normal range
+    source: str | None = None       # None = typed in / simulated, "withings" = from a Withings account
 
     @field_validator("timestamp")
     @classmethod
@@ -176,3 +177,28 @@ class ProfileOut(BaseModel):
     height_cm: float | None
     age: int | None
     sex: Sex | None
+
+
+# ---------- Connected devices (cloud OAuth, e.g. Withings) ----------
+class DeviceStatus(BaseModel):
+    provider: str                 # "withings"
+    configured: bool              # the server has this provider's client ID + secret
+    connected: bool
+    connected_at: datetime | None = None
+    last_sync_at: datetime | None = None
+
+    @field_validator("connected_at", "last_sync_at")
+    @classmethod
+    def mark_utc(cls, v: datetime | None) -> datetime | None:
+        return to_utc(v) if v else v
+
+
+class DeviceConnectOut(BaseModel):
+    url: str                      # send the browser here to sign in with the provider
+
+
+class DeviceSyncOut(BaseModel):
+    synced: int                   # new readings saved
+    skipped: int                  # already saved before (or not usable)
+    flagged: int                  # saved but outside the normal range
+    metrics: list[str]
