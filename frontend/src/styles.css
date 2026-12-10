@@ -41,7 +41,8 @@ table{width:100%;border-collapse:separate;border-spacing:0;margin-top:18px;font-
 fieldset.metric-picker{border:0;padding:0;min-width:0}.view-trends .card>.hint:first-of-type{margin:-8px 0 0}.chart-legend .legend-swatch{width:24px;height:8px;flex:none;overflow:visible}.legend-swatch line{stroke-width:3;stroke-linecap:round}.chart+.chart-legend{margin-top:28px;padding-top:18px;border-top:1px solid var(--border)}.chart-stats{overflow-x:auto;margin-top:12px}.chart-stats table{min-width:560px}.chart-stats tbody th{background:none;border-radius:0;font-size:13px;color:var(--ink);font-weight:650}.chart-stats th,.chart-stats td{white-space:nowrap;overflow-wrap:normal}.swatch{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:baseline}
 
 /* Withings connection card (Sync page) */
-.withings-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.withings-head h3{margin:0}
+.device-cards{display:grid;gap:0}.device-card{padding:16px 0;border-top:1px solid var(--border)}.device-card:first-child{border-top:0;padding-top:4px}
+.device-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.device-head h4{margin:0;font-size:16px}.view-sync .device-card .hint{margin:0 0 8px}
 .device-badge{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#eef2f5;color:var(--muted)}
-.device-badge.on{background:#e3f5ec;color:#047857}
-.withings-card .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.device-badge.on{background:#e3f5ec;color:#047857}.source-tag{display:block;font-size:11px;color:var(--muted)}
+.device-card .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}

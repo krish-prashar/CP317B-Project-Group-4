@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ApiErrorMessage } from "../components/Message.jsx";
+import { BRANDS } from "../components/ConnectedDevices.jsx";
 import { useMeasurements } from "../hooks/useMeasurements.js";
 import { asDate, fmtDate, metricLabel } from "../lib/format.js";
 import { inSentence, translateFlag, useI18n } from "../lib/i18n.js";
@@ -60,7 +61,10 @@ export default function History({ api, metrics, onNavigate }) {
               {rows.map(r => (
                 <tr key={r.id} className={r.flag_reason ? "flagged" : undefined}>
                   <td>{fmtDate(asDate(r.timestamp))}</td>
-                  <td>{metricLabel(r.metric, metrics)}</td>
+                  <td>
+                    {metricLabel(r.metric, metrics)}
+                    {r.source && BRANDS[r.source] && <small className="source-tag">{BRANDS[r.source].name}</small>}
+                  </td>
                   <td>{r.value}</td>
                   <td>{r.unit}</td>
                   <td>{r.flag_reason && <span className="flag">⚠ {r.metric === BP ? bpFlagText(r, t, translateFlag) : translateFlag(r.flag_reason)}</span>}</td>

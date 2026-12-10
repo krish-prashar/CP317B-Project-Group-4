@@ -432,3 +432,171 @@ def test_disconnect_keeps_imported_readings(client, withings_on):
     assert client.delete("/devices/withings").status_code == 204
     assert client.get("/devices").json()[0]["connected"] is False
     assert len(client.get("/measurements").json()) == 5
+
+
+# ---------- Connected devices: Polar and Fitbit / Pixel Watch (faked; no network) ----------
+from providers import google_health as google_api
+from providers import polar as polar_api
+from providers.common import ProviderError
+
+
+def test_devices_lists_every_brand_and_unknown_brands_are_404(client, monkeypatch):
+    for name in ("POLAR_CLIENT_ID", "GOOGLE_HEALTH_CLIENT_ID"):
+        monkeypatch.setattr(main, name, "")
+    assert [d["provider"] for d in client.get("/devices").json()] == ["withings", "polar", "google"]
+    assert client.get("/devices/polar/connect").status_code == 503          # no Polar keys on this server
+    assert client.get("/devices/fitbit/connect").status_code == 404
+    assert client.post("/devices/fitbit/sync").status_code == 404
+
+
+def fake_brand(monkeypatch, module, prefix, tokens, readings, heights=(), refresh=None):
+    """Give the server keys for one brand and fake every call to it."""
+    monkeypatch.setattr(main, f"{prefix}_CLIENT_ID", "cid")
+    monkeypatch.setattr(main, f"{prefix}_CLIENT_SECRET", "sec")
+    monkeypatch.setattr(main, f"{prefix}_REDIRECT_URI", f"https://api.example/{module.PROVIDER}/callback")
+    monkeypatch.setattr(main, "DEVICE_SYNC_COOLDOWN", timedelta(0))
+    calls = {"exchange": 0, "after": [], "fetch": [], "refresh": 0}
+
+    def exchange(client_id, secret, code, redirect_uri):
+        calls["exchange"] += 1
+        return dict(tokens)
+
+    def fetch(access, since, now):
+        calls["fetch"].append((access, since))
+        return [dict(r) for r in readings], list(heights), 1_900_000_000
+
+    def do_refresh(client_id, secret, refresh_token):
+        calls["refresh"] += 1
+        calls["refresh_token"] = refresh_token
+        if refresh is None:
+            raise ProviderError("expired", 400, reconnect=True)
+        return dict(refresh)
+
+    monkeypatch.setattr(module, "exchange_code", exchange)
+    monkeypatch.setattr(module, "fetch_readings", fetch)
+    monkeypatch.setattr(module, "refresh_tokens", do_refresh)
+    if hasattr(module, "after_connect"):
+        monkeypatch.setattr(module, "after_connect", lambda access, toks, user_id: calls["after"].append(user_id))
+    return calls
+
+
+def connect_brand(client, provider):
+    res = client.get(f"/devices/{provider}/connect", params={"return_to": "http://localhost:5500"})
+    assert res.status_code == 200
+    q = {k: v[0] for k, v in parse_qs(urlparse(res.json()["url"]).query).items()}
+    cb = client.get(f"/{provider}/callback", params={"code": "one-time", "state": q["state"]}, follow_redirects=False)
+    return q, cb
+
+
+YESTERDAY = datetime.now(timezone.utc) - timedelta(days=1)
+POLAR_READINGS = [
+    {"metric": "weight", "value": 70.0, "unit": "kg", "timestamp": YESTERDAY, "external_id": "polar:physical:1:weight"},
+    {"metric": "heart_rate", "value": 64, "unit": "bpm", "timestamp": YESTERDAY, "external_id": "polar:hr:2026-12-09"},
+]
+
+
+def test_polar_connect_registers_user_and_sync_imports(client, monkeypatch):
+    calls = fake_brand(monkeypatch, polar_api, "POLAR",
+                       {"access_token": "pacc", "refresh_token": "", "expires_in": 31535999, "userid": "10579"},
+                       POLAR_READINGS, heights=[(YESTERDAY, 175.0)])
+    q, cb = connect_brand(client, "polar")
+    assert q["client_id"] == "cid" and q["redirect_uri"] == "https://api.example/polar/callback"
+    assert cb.status_code == 303 and cb.headers["location"] == "http://localhost:5500/?polar=connected"
+    assert calls["after"] == [client.get("/me").json()["id"]]                  # registered with Polar
+
+    body = client.post("/devices/polar/sync").json()
+    assert body["synced"] == 3 and set(body["metrics"]) == {"weight", "heart_rate", "bmi"}   # BMI from height
+    assert client.get("/profile").json()["height_cm"] == 175.0
+    assert {r["source"] for r in client.get("/measurements").json()} == {"polar"}
+    assert calls["fetch"] == [("pacc", None)]
+
+    again = client.post("/devices/polar/sync").json()
+    assert again["synced"] == 0 and again["skipped"] == 3
+    assert calls["fetch"][1] == ("pacc", 1_900_000_000)
+
+
+def test_polar_expired_token_asks_to_connect_again(client, monkeypatch):
+    calls = fake_brand(monkeypatch, polar_api, "POLAR",
+                       {"access_token": "pacc", "refresh_token": "", "expires_in": 31535999, "userid": "10579"},
+                       POLAR_READINGS)
+    connect_brand(client, "polar")
+    db = next(main.app.dependency_overrides[get_db]())
+    conn = db.query(main.models.DeviceConnection).one()
+    conn.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
+    db.commit()
+    res = client.post("/devices/polar/sync")
+    assert res.status_code == 409 and res.json()["detail"] == "Please connect Polar again"
+    assert calls["refresh"] == 1
+    polar_status = next(d for d in client.get("/devices").json() if d["provider"] == "polar")
+    assert polar_status["connected"] is False
+
+
+def test_polar_registration_failure_returns_error(client, monkeypatch):
+    fake_brand(monkeypatch, polar_api, "POLAR",
+               {"access_token": "pacc", "refresh_token": "", "expires_in": 31535999, "userid": "10579"}, [])
+
+    def refuse(access, toks, user_id):
+        raise ProviderError("consents missing", 403)
+
+    monkeypatch.setattr(polar_api, "after_connect", refuse)
+    _, cb = connect_brand(client, "polar")
+    assert cb.headers["location"].endswith("?polar=error")
+    assert next(d for d in client.get("/devices").json() if d["provider"] == "polar")["connected"] is False
+
+
+def test_google_refresh_keeps_the_saved_refresh_token(client, monkeypatch):
+    calls = fake_brand(monkeypatch, google_api, "GOOGLE_HEALTH",
+                       {"access_token": "gacc", "refresh_token": "gref", "expires_in": 3599, "userid": ""},
+                       [{"metric": "oxygen_saturation", "value": 96.4, "unit": "%", "timestamp": YESTERDAY,
+                         "external_id": "google:oxygen_saturation:abc"}],
+                       refresh={"access_token": "gacc-2", "refresh_token": "", "expires_in": 3599, "userid": ""})
+    q, cb = connect_brand(client, "google")
+    assert cb.headers["location"] == "http://localhost:5500/?google=connected"
+    db = next(main.app.dependency_overrides[get_db]())
+    conn = db.query(main.models.DeviceConnection).one()
+    conn.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+
+    assert client.post("/devices/google/sync").json()["synced"] == 1
+    assert calls["refresh_token"] == "gref" and calls["fetch"][-1][0] == "gacc-2"
+    db.expire_all()
+    conn = db.query(main.models.DeviceConnection).one()
+    conn.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+    client.post("/devices/google/sync")
+    assert calls["refresh_token"] == "gref"                     # Google sent no new one, so the old one is kept
+
+
+def test_google_expired_refresh_token_asks_to_connect_again(client, monkeypatch):
+    fake_brand(monkeypatch, google_api, "GOOGLE_HEALTH",
+               {"access_token": "gacc", "refresh_token": "gref", "expires_in": 3599, "userid": ""}, [])
+    connect_brand(client, "google")
+    db = next(main.app.dependency_overrides[get_db]())
+    conn = db.query(main.models.DeviceConnection).one()
+    conn.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+    res = client.post("/devices/google/sync")
+    assert res.status_code == 409 and res.json()["detail"] == "Please connect Fitbit / Pixel Watch again"
+
+
+def test_brands_are_separate_connections(client, monkeypatch):
+    fake_brand(monkeypatch, polar_api, "POLAR",
+               {"access_token": "pacc", "refresh_token": "", "expires_in": 31535999, "userid": "1"}, POLAR_READINGS)
+    fake_brand(monkeypatch, google_api, "GOOGLE_HEALTH",
+               {"access_token": "gacc", "refresh_token": "gref", "expires_in": 3599, "userid": ""}, [])
+    connect_brand(client, "polar")
+    connect_brand(client, "google")
+    assert client.delete("/devices/google").status_code == 204
+    status_by = {d["provider"]: d["connected"] for d in client.get("/devices").json()}
+    assert status_by == {"withings": False, "polar": True, "google": False}
+
+
+def test_polar_state_cannot_be_used_on_the_google_callback(client, monkeypatch):
+    calls = fake_brand(monkeypatch, google_api, "GOOGLE_HEALTH",
+                       {"access_token": "gacc", "refresh_token": "gref", "expires_in": 3599, "userid": ""}, [])
+    fake_brand(monkeypatch, polar_api, "POLAR",
+               {"access_token": "pacc", "refresh_token": "", "expires_in": 31535999, "userid": "1"}, [])
+    res = client.get("/devices/polar/connect", params={"return_to": "http://localhost:5500"})
+    state = parse_qs(urlparse(res.json()["url"]).query)["state"][0]
+    cb = client.get("/google/callback", params={"code": "x", "state": state}, follow_redirects=False)
+    assert cb.status_code == 400 and calls["exchange"] == 0

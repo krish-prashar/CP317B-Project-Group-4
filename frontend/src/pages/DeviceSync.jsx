@@ -1,13 +1,13 @@
 import { useState } from "react";
 import Message, { ApiErrorMessage } from "../components/Message.jsx";
-import WithingsCard from "../components/WithingsCard.jsx";
+import ConnectedDevices from "../components/ConnectedDevices.jsx";
 import { useI18n } from "../lib/i18n.js";
 import { chunk, historyReadings, latestReadings } from "../lib/sampleData.js";
 
 const SCALE_DAYS = 365;   // weight, BMI, body fat: one year of daily weigh-ins
 const VITALS_DAYS = 30;   // blood pressure + watch metrics: last 30 days
 
-/** IMP-1: a real Withings account (cloud OAuth), plus simulated devices for demos. */
+/** IMP-1: real device accounts (Withings, Polar, Fitbit / Pixel Watch via cloud OAuth), plus simulated devices for demos. */
 export default function DeviceSync({ api, onNavigate }) {
   const { t, tn, lang } = useI18n();
   const devices = ({en:[["Smart scale","Weight · BMI · Body fat"],["Blood pressure cuff","Systolic · Diastolic"],["Smart watch","Heart rate · SpO₂ · Breathing · Temperature"]],fr:[["Balance connectée","Poids · IMC · Masse grasse"],["Tensiomètre","Systolique · Diastolique"],["Montre connectée","Fréquence cardiaque · SpO₂ · Respiration · Température"]],zh:[["智能体重秤","体重 · BMI · 体脂"],["血压计","收缩压 · 舒张压"],["智能手表","心率 · 血氧 · 呼吸 · 体温"]]})[lang] || [["Smart scale","Weight · BMI · Body fat"],["Blood pressure cuff","Systolic · Diastolic"],["Smart watch","Heart rate · SpO₂ · Breathing · Temperature"]];
@@ -59,7 +59,8 @@ export default function DeviceSync({ api, onNavigate }) {
   return (
     <>
     <div className="card">
-      <WithingsCard api={api} onNavigate={onNavigate} />
+      <h3>{t("device.title")}</h3>
+      <ConnectedDevices api={api} onNavigate={onNavigate} />
     </div>
     <div className="card">
       <h3>{t("sync.title")}</h3>

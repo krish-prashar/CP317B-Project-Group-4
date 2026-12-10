@@ -36,7 +36,7 @@ export function combineBp(rows) {
     const key = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(r.timestamp) ? r.timestamp : r.timestamp + "Z").getTime();
     let row = pairs.get(key);
     if (!row) {
-      row = { id: `bp-${r.id}`, metric: BP, timestamp: r.timestamp, sys: null, dia: null, unit: r.unit, flags: [] };
+      row = { id: `bp-${r.id}`, metric: BP, timestamp: r.timestamp, sys: null, dia: null, unit: r.unit, source: r.source, flags: [] };
       pairs.set(key, row);
       out.push(row);
     }

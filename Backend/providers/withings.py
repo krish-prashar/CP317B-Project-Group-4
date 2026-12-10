@@ -3,9 +3,15 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+from providers.common import ProviderError
 
 PROVIDER = "withings"
+LABEL = "Withings"
+ENV = "WITHINGS"               # WITHINGS_CLIENT_ID / WITHINGS_CLIENT_SECRET / WITHINGS_REDIRECT_URI
+SUPPORTS_DEMO = True           # Withings has a demo account, so it can be tried without a device
+FIRST_SYNC_DAYS = 365          # how far back the first sync goes
 AUTHORIZE_URL = "https://account.withings.com/oauth2_user/authorize2"
 TOKEN_URL = "https://wbsapi.withings.net/v2/oauth2"
 MEASURE_URL = "https://wbsapi.withings.net/measure"
@@ -27,12 +33,8 @@ HEIGHT_TYPE = 4                                 # metres; used for BMI and the p
 REAL_MEASURES = 1                               # category 1 = real measurements (2 = user goals)
 
 
-class WithingsError(Exception):
+class WithingsError(ProviderError):
     """Withings answered with an error status, or could not be reached."""
-
-    def __init__(self, message: str, status: int | None = None):
-        super().__init__(message)
-        self.status = status
 
 
 # HTTP
@@ -171,3 +173,12 @@ def bmi_readings(readings: list[dict], height_cm: float | None) -> list[dict]:
                 "external_id": r["external_id"].rsplit(":", 1)[0] + ":bmi",
             })
     return out
+
+
+def fetch_readings(access_token: str, since: int | None, now: datetime):
+    """Readings since the last sync (same shape as the other brands):
+    (readings, heights, marker for the next sync)."""
+    lastupdate = since or int((now - timedelta(days=FIRST_SYNC_DAYS)).timestamp())
+    groups, updatetime = fetch_measure_groups(access_token, lastupdate)
+    readings, heights = parse_groups(groups)
+    return readings, heights, updatetime or since
