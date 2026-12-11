@@ -1,73 +1,177 @@
 # HealthTrack
-CP317B Group 4.
 
-Milestone 1 materials:
-- [Project document](docs/milestone-01.md)
-- `submission/Group4-Blog.xlsx`
+**CP317B Software Engineering — Group 4**
 
-## Running the app
+HealthTrack is a web-based health monitoring application that helps clinic and hospital staff record, review, and understand health measurements in one place. It provides a central view of measurements, highlights unusual readings, and displays historical trends.
+
+## Live application
+
+- **Frontend:** https://cp317b-project-group-4.onrender.com/
+- **Backend API:** https://healthtrack-ts18.onrender.com/
+- **API documentation:** https://healthtrack-ts18.onrender.com/docs
+
+> The backend uses a free hosting instance and may take a short time to wake up after inactivity.
+
+## Main features
+
+- **Staff accounts:** Register and sign in with a work email or work ID and password.
+- **Daily Summary:** View the latest health measurements in one dashboard and choose which metrics to display.
+- **Manual measurements:** Add a measurement by selecting its type, value, date, and time.
+- **Device synchronization:** Use the simulated device-sync workflow to add readings from supported sample devices.
+- **Measurement validation:** Impossible values and incorrect units are rejected. Readings outside the configured normal ranges can be saved after confirmation and are flagged for review.
+- **Measurement History:** Review past readings, filter by measurement type, and show flagged readings only.
+- **Historical Trends:** View one or more metrics over preset or custom date ranges. Metrics with the same unit can share a chart; other units are displayed separately. Charts highlight flagged readings and show summary statistics.
+- **Insights:** Review plain-language information about measurement patterns.
+- **Profile:** View and update personal profile information.
+- **Export:** Save the Daily Summary as an image for future reference.
+
+**Important:** HealthTrack's validation ranges are intended to catch possible typing or device errors. They are not a diagnosis or a substitute for professional medical advice. Unusual readings should be reviewed by an appropriate healthcare professional.
+
+## Technology
+
+- **Frontend:** React, Vite, JavaScript, HTML, and CSS
+- **Backend:** Python and FastAPI
+- **Database:** SQLite
+- **API format:** REST with interactive OpenAPI documentation
+- **Hosting:** Render (static frontend and Python web service)
+
+## Repository structure
+
+```text
+.
+├── Backend/
+│   ├── main.py              # FastAPI application and API routes
+│   ├── database.py          # Database connection and setup
+│   ├── models.py            # Database models
+│   ├── schemas.py           # API request/response schemas
+│   ├── validation.py        # Measurement validation and flagging
+│   ├── insights.py          # Health insights
+│   ├── devices.py           # Simulated device support
+│   └── tests/               # Backend tests
+├── frontend/
+│   ├── src/
+│   │   ├── pages/           # Sign-in, summary, measurements, history,
+│   │   │                    # trends, profile, and other screens
+│   │   ├── components/      # Reusable interface components
+│   │   ├── hooks/           # Shared React hooks
+│   │   └── lib/             # API and helper functions
+│   ├── package.json
+│   └── vite.config.js
+└── docs/                    # Project documentation
+```
+
+## Run the project locally
+
+You will need **Python** and **Node.js 20.19+ or 22+**.
+
+### 1. Start the backend
+
+Open a terminal in the project root:
+
 ```bash
 cd Backend
-pip install -r requirements.txt
-uvicorn main:app --reload            # API on http://127.0.0.1:8000 (docs at /docs)
-```
-In a second terminal, start the React front end (needs Node.js 20.19+ or 22+):
-```bash
-cd frontend
-npm install                          # first time only
-npm run dev                          # open http://localhost:5500
+python -m venv .venv
 ```
 
-## Running the tests
+Activate the virtual environment:
+
+**Windows (PowerShell):**
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+**macOS/Linux:**
+```bash
+source .venv/bin/activate
+```
+
+Install dependencies and start the API:
+
+```bash
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+The backend will be available at:
+
+- API: http://127.0.0.1:8000
+- API documentation: http://127.0.0.1:8000/docs
+
+Keep this terminal open while using the local application.
+
+### 2. Start the frontend
+
+Open a **second terminal** from the project root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open the local frontend at http://localhost:5500.
+
+The frontend uses the deployed API only if `VITE_API_URL` is configured for that address. For local development, set `VITE_API_URL` in `frontend/.env` to the local backend URL if needed:
+
+```env
+VITE_API_URL=http://127.0.0.1:8000
+```
+
+Restart the Vite development server after changing environment variables.
+
+## Run tests
+
+### Backend tests
+
+From the project root:
+
 ```bash
 cd Backend
 pip install -r requirements-dev.txt
 python -m pytest
-
-cd ../frontend
-npm test                             # frontend unit + component tests
 ```
 
-## Sprint 2
-**Staff sign-in:** the system is for clinic and hospital staff, not the public.
-- Staff sign in with the **work email or work ID** issued by their organisation (`POST /login` takes `identifier` + `password`; the old `email` field still works).
-- Creating an account needs a work email, a work ID (3-32 letters, digits or dashes, e.g. `RN-10432`) and a password. Work IDs are unique and case-insensitive.
-- Optional: set `HEALTHTRACK_ALLOWED_EMAIL_DOMAINS="stmarys.ca,cityclinic.org"` to only accept sign-ups from the organisation's email domains. Unset (the default) accepts any domain, which is easier for local testing.
-- Every screen shows the **Health Monitoring System** mark at the top left so staff can tell they are on the right system.
-- An existing `healthtrack.db` is upgraded on startup (it adds the `work_id` column). Accounts created before this change have no work ID yet and sign in with their email.
+### Frontend tests
 
-**Data validation:** every reading is checked against `Backend/validation.py`.
-- Impossible values or a wrong unit (e.g. heart rate 900 bpm, weight in bpm) are rejected and not saved.
-- Values outside the normal range are saved and flagged. The Add Measurement form asks the user to confirm first. Flags appear in History (with a "flagged only" filter), on the Daily Summary and on the trend charts.
-- `GET /metrics/rules` gives the frontend the same ranges, so the warnings and the backend always agree. The ranges are there to catch typos and device errors, not to make clinical decisions, and clinical staff should review them.
-- An existing `healthtrack.db` is upgraded on startup (it adds the `flag_reason` column).
+From the project root:
 
-**Historical trends:** the Trends page shows a line chart for one metric over a chosen date range (7/30/90 days, 12 months or custom dates).
-- The normal range is shaded and flagged points are highlighted.
-- Below the chart: count, latest, min, max, average and number flagged.
-- `GET /measurements` now accepts `start`, `end` and `flagged` query parameters.
-
-**CHART-1, chart by metric and date range** (replaces the Historical trends story above): pick **one or more** metrics with the checkboxes on the Trends page, plus a preset or custom date range.
-- Metrics measured in the same unit share one chart with a legend (e.g. systolic + diastolic BP in mmHg). Other units get their own chart over the same dates, so every chart shows dates on one axis and values with units on the other.
-- Each metric keeps its own colour, and lines on a shared chart are also dashed differently so they can be told apart without colour.
-- If a selected metric has no readings in the range, the page says so instead of drawing an empty chart. Below the charts there is one stats row per metric.
-- The selected metrics are remembered per user, like the Daily Summary metric choice.
-- `GET /measurements` accepts `metric` more than once (`?metric=weight&metric=bmi`). A single `metric` still works as before.
-
-**Sprint 1 fixes:** the backend didn't start (missing `Body` import and `MAX_SYNC_READINGS`), and the device sync button called an endpoint that doesn't exist (`/measurements/bulk` → `/measurements/sync-device`).
-
-## React front end
-The front end is a React app built with Vite (`frontend/`). The backend is unchanged.
-
+```bash
+cd frontend
+npm install
+npm test
 ```
-frontend/src/
-  App.jsx              sign-in state, navigation, idle sign-out
-  pages/               one component per screen: SignIn, Summary, AddMeasurement,
-                       DeviceSync, History, Trends
-  components/          Brand mark, LineChart (SVG), message boxes
-  hooks/               useMeasurements (data loading), useRules, useIdleTimeout
-  lib/                 api client, validation checks, chart and date helpers
+
+To run the frontend's full test script:
+
+```bash
+npm run test:all
 ```
-- The dev server runs on port 5500 because that's one of the origins the backend's CORS settings allow.
-- Set `VITE_API_URL` in `frontend/.env` if the API isn't on `http://127.0.0.1:8000`.
-- `npm run build` writes a static build to `frontend/dist/`.
+
+## Sprint 2 notes
+
+### Staff registration and sign-in
+
+- The system is intended for clinic and hospital staff, not public self-registration.
+- Staff can sign in using their work email or work ID.
+- Registration requires a work email, a unique work ID, and a password.
+- Work IDs are 3–32 letters, digits, or dashes and are case-insensitive.
+- An optional `HEALTHTRACK_ALLOWED_EMAIL_DOMAINS` setting can restrict registration to approved email domains. For local testing, leaving it unset allows any domain.
+
+### Measurement validation and flags
+
+- Validation rules are maintained in `Backend/validation.py`.
+- Impossible values and incorrect units are rejected and are not saved.
+- Values outside the configured normal range may be saved after user confirmation and are marked as flagged.
+- Flagged readings can be reviewed in the Daily Summary, History, and Trends screens.
+- The API endpoint `GET /metrics/rules` provides the frontend with the configured ranges.
+
+### Historical trends
+
+- Users can choose multiple metrics and a preset or custom date range.
+- Metrics with matching units can appear together on one chart.
+- Metrics with different units appear on separate charts using the same selected date range.
+- Charts identify flagged readings and show statistics such as latest, minimum, maximum, average, and number of flagged readings.
+
+## Project documentation
+
+See the `docs/` directory for additional project and milestone documentation.
